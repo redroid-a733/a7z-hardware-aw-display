@@ -1,0 +1,131 @@
+// Copyright (C) 2018 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+cc_defaults{
+    name : "drm_hwc_strategy_defaults",
+
+    shared_libs : [
+        "libcutils",
+        "libhardware",
+        "liblog",
+        "libutils",
+        "libbase",
+    ],
+
+    header_libs : [
+        "libui_headers",
+        "libnativebase_headers",
+    ],
+
+    include_dirs : [
+        "hardware/libhardware/include",
+        "hardware/aw/display/include",
+        "hardware/aw/display/hwc-hal",
+        "hardware/aw/display/hwc-hal/include",
+        "hardware/aw/display/hwc-hal/rotator",
+        "hardware/aw/gpu/include",
+        "hardware/aw/gpu",
+        "hardware/aw/display/drmconfig-service/include",
+    ],
+
+    cflags : [
+        "-Wall",
+        "-Werror",
+        "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
+        "-Wno-unused-function",
+    ],
+
+    cppflags : [
+        "-DHWC2_INCLUDE_STRINGIFICATION",
+        "-DHWC2_USE_CPP11",
+        "-std=c++17",
+    ],
+
+    product_variables : {
+        platform_sdk_version : {
+            cflags : ["-DPLATFORM_SDK_VERSION=%d"],
+        },
+    },
+
+    vendor : true,
+}
+
+cc_library_static{
+    name : "layer_trace_proto",
+    host_supported   : true,
+    vendor_available : true,
+    srcs : [
+        "layer.proto",
+    ],
+    cflags : [
+        "-Wall",
+        "-Werror",
+    ],
+    proto : {
+        type : "lite",
+        export_proto_headers : true,
+    },
+}
+
+cc_library_static{
+    name : "sunxi-drmhwc-strategy-static",
+
+    srcs : [
+        "planner.cpp",
+        "HungarianMatch.cpp",
+        "hardware-first.cpp",
+        "gpu-only.cpp",
+    ],
+
+    static_libs: ["layer_trace_proto"],
+
+    local_include_dirs : ["."],
+    export_include_dirs : ["."],
+
+    defaults : [
+        "drm_hwc_strategy_defaults",
+        "sunxidisplayconfig_defaults",
+        "libgralloc_headers_defaults",
+    ],
+}
+
+cc_test
+{
+    name: "planner-test",
+    host_supported: true,
+
+    srcs: [
+        "tests.cpp",
+        "planner.cpp",
+        "HungarianMatch.cpp",
+        "hardware-first.cpp",
+        "gpu-only.cpp",
+    ],
+
+    cppflags : [
+        "-DHWC2_INCLUDE_STRINGIFICATION",
+        "-DHWC2_USE_CPP11",
+        "-std=c++17",
+    ],
+
+    static_libs: ["layer_trace_proto"],
+    shared_libs: ["libprotobuf-cpp-lite", "libbase"],
+
+    include_dirs: [
+        "hardware/libhardware/include",
+        "hardware/aw/display/hwc-hal/strategy-next/mock",
+        "hardware/aw/display/hwc-hal/include",
+    ],
+}

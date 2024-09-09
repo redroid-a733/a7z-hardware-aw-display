@@ -1,0 +1,38 @@
+cc_defaults {
+    name: "displog_defaults",
+
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+
+    shared_libs: [
+        "libbase",
+        "libutils",
+        "libcutils",
+        "libbinder",
+        "libbinderdebug",
+    ],
+
+    static_libs: [
+        "libserviceutils",
+        "liblog",
+    ],
+}
+
+cc_binary {
+    name: "displog",
+
+    defaults: ["displog_defaults"],
+
+    srcs: [
+        "displog.cpp",
+        "util.cpp",
+        "klog.cpp",
+        "minlogcat.cpp",
+        "hdmi-logger.cpp",
+        "layer-trace.cpp",
+        "cmdopt.cpp",
+        "ipc.cpp"
+    ],
+}

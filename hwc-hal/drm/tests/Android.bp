@@ -1,0 +1,15 @@
+
+cc_test {
+    name: "sunxidrm-tests",
+    srcs: [
+        "sunxidrm-tests.cpp",
+    ],
+
+    static_libs: [
+        "sunxi-drmhwc-static",
+        "libhwc-common-static",
+        "libyuv",
+    ],
+    shared_libs: ["librender", "libion"],
+    defaults: ["drm_hwc_defaults", "librender_defaults", "sunxidisplayconfig_defaults"],
+}

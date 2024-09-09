@@ -1,0 +1,97 @@
+// Copyright (C) 2008 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+soong_config_module_type {
+    name: "aisr_cc_defaults",
+    module_type: "cc_defaults",
+    config_namespace: "npu",
+    variables: [
+        "support_aisr",
+    ],
+    properties: [
+        "srcs",
+        "shared_libs",
+        "cflags",
+    ],
+}
+
+soong_config_string_variable {
+    name: "support_aisr",
+    values: [
+        "true",
+        "false",
+    ],
+}
+
+aisr_cc_defaults {
+    name: "libaisr_defaults",
+    soong_config_variables: {
+        support_aisr: {
+            true: {
+                shared_libs: ["libaisr"],
+                cflags: ["-DSUPPORT_AISR=1"],
+            },
+            false: {
+                cflags: ["-DSUPPORT_AISR=0"],
+            },
+            conditions_default: {
+                cflags: ["-DSUPPORT_AISR=0"],
+            },
+        },
+    },
+}
+
+aisr_cc_defaults {
+    name: "libpostprocess-sr_defaults",
+    soong_config_variables: {
+        support_aisr: {
+            true: {
+                srcs: [
+                    "postprocess-sr.cpp",
+                    "scale_helper.cpp",
+                ],
+            },
+            false: {
+            },
+            conditions_default: {
+            },
+        },
+    },
+}
+
+cc_library_static {
+    name: "libpostprocess-static",
+    srcs: [
+        "postprocess.cpp",
+        "postprocess-dummy.cpp",
+        "postprocess-copy.cpp",
+    ],
+    shared_libs: [
+        "librender",
+        "libui",
+    ],
+    header_libs: [
+        "libui_headers",
+        "libgui_headers",
+        "libnativebase_headers",
+    ],
+    defaults: [
+        "sunxidisplayconfig_defaults",
+        "librender_defaults",
+        "libaisr_defaults",
+        "libpostprocess-sr_defaults",
+    ],
+    export_include_dirs: [ "." ],
+    vendor: true,
+}

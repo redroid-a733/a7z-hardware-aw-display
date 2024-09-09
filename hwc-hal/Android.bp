@@ -1,0 +1,278 @@
+// Copyright (C) 2008 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+
+soong_config_module_type {
+    name: "libhwc3_platform_rules",
+    module_type: "cc_defaults",
+    config_namespace: "aw_display",
+    variables: [
+        "hwc_use_drmkms",
+        "hwc_enable_hdr",
+        "hwc_enable_dramdfs_service",
+        "hwc_enable_vrr",
+    ],
+    properties: [
+        "cflags",
+        "shared_libs",
+    ],
+}
+
+soong_config_bool_variable {
+    name: "hwc_use_drmkms",
+}
+
+soong_config_bool_variable {
+    name: "hwc_enable_hdr",
+}
+
+soong_config_bool_variable {
+    name: "hwc_enable_dramdfs_service",
+}
+
+soong_config_bool_variable {
+    name: "hwc_enable_vrr",
+}
+
+libhwc3_platform_rules {
+    name: "libhwc3_platform_defaults",
+    soong_config_variables: {
+        hwc_enable_hdr: {
+            cflags: [
+                "-DHDR_SUPPORTED",
+            ],
+        },
+        hwc_enable_vrr: {
+            cflags: [
+                "-DHWC_VRR_SUPPORTED",
+            ],
+        },
+        hwc_enable_dramdfs_service: {
+            cflags: [
+                "-DHWC_DRAM_DFS_SUPPORTED",
+            ],
+            shared_libs: [
+                "com.softwinner.dramdfs-V1-ndk",
+                "libbinder_ndk",
+            ]
+        },
+    }
+}
+
+
+libhwc3_platform_rules {
+    name: "libhwc3_drmkms_backend_defaults",
+    soong_config_variables: {
+        hwc_use_drmkms: {
+            cflags: [
+                "-DHWC_USE_DRMKMS_BACKEND",
+            ],
+        },
+    }
+}
+
+cc_defaults {
+    name: "libhwc3_default_rules",
+    proprietary: true,
+
+    local_include_dirs: [
+        "include",
+        "disp2/include",
+        "vendorservice",
+        "rotator",
+        "writeback/render/include/",
+        "writeback/disp2/include",
+        "writeback",
+        "hdr10p",
+        "hdrvivid",
+        ],
+    include_dirs: [
+        "system/core/include",
+        "hardware/aw/display",
+        "hardware/libhardware/include",
+        "hardware/aw/gpu",
+        "hardware/aw/gpu/include",
+        "hardware/aw/display/include",
+        "hardware/aw/display/interfaces/config/1.0/src",
+    ],
+
+    export_include_dirs: [
+        "include",
+        "disp2/include",
+        "rotator",
+    ],
+
+    cflags: [
+        "-Wall",
+        "-Wunused",
+        "-Wunreachable-code",
+        "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
+        "-DHWC2_USE_CPP11",
+        "-DHWC2_INCLUDE_STRINGIFICATION",
+        "-DHWC2_INCLUDE_STRINGIFICATION",
+    ],
+
+    shared_libs: [
+        "libhwc_config",
+        "vendor.display.config@1.0",
+        "libbase",
+        "libcutils",
+        "libutils",
+        "libui",
+        "libion",
+        "libsysutils",
+        "libsync",
+        "liblog",
+        "libjsoncpp",
+        "libprocessgroup",
+        "libEGL",
+        "libGLESv2",
+        "libGLESv3",
+    ],
+
+    header_libs: [
+        "libdrm_headers",
+    ],
+
+    defaults: [
+        "sunxidisplayconfig_defaults",
+        "libgralloc_headers_defaults",
+        "libhwc3_platform_defaults",
+    ],
+}
+
+cc_library_static {
+    name: "libhwc3-static",
+
+    srcs: [
+        "common/Layer.cpp",
+        "common/Display.cpp",
+        "common/DisplayConfig.cpp",
+        "common/LayerPlanner.cpp",
+        "common/DeviceConnection.cpp",
+        "common/DeviceManager.cpp",
+        "common/Debug.cpp",
+        "common/BufferPool.cpp",
+        "common/IonBuffer.cpp",
+        "common/utils.cpp",
+        "common/FramerateAuditor.cpp",
+        "common/Formats.cpp",
+
+        "strategy/Strategy.cpp",
+        "vendorservice/general/VendorServiceAdapter.cpp",
+        "disp2/GeneralDeviceFactory.cpp",
+        "disp2/Compositor.cpp",
+        "disp2/PerformanceBoostControler.cpp",
+        "disp2/disputils.cpp",
+        "disp2/helper.cpp",
+        "disp2/CompositionEngineV2Impl.cpp",
+        "disp2/VsyncThread.cpp",
+        "disp2/Disp2Device.cpp",
+        "disp2/PerfMonitor.cpp",
+        "disp2/PowerManager.cpp",
+        "disp2/deperf.cpp",
+
+        "rotator/RotatorManager.cpp",
+        "rotator/HardwareRotator.cpp",
+        "rotator/rotator-g2d.cpp",
+/*
+        "writeback/WriteBackBufferPool.cpp",
+        "writeback/WriteBackManager.cpp",
+        "writeback/disp2/NormalWriteBackDisp2.cpp",
+        "writeback/disp2/SelfWriteBackDisp2.cpp",
+        "writeback/disp2/UtilsDisp2.cpp",
+        "writeback/render/EGLImageBuffer.cpp",
+        "writeback/render/EGLImageWrapper.cpp",
+        "writeback/render/glengine.cpp",
+        "writeback/render/ImageMapper.cpp",
+        "writeback/render/KeystoneRender.cpp",*/
+    ],
+
+    defaults: ["libhwc3_default_rules"],
+    shared_libs: [
+        "libdisplayconfig",
+        "vendor.display.config@1.0-impl",
+    ],
+
+    local_include_dirs: ["strategy", "dramdfs"],
+}
+
+cc_library_static {
+    proprietary: true,
+    name: "libwriteback-static",
+
+    local_include_dirs: [
+        "include",
+        "disp2/include",
+    ],
+    include_dirs: [
+        "system/core/include",
+        "hardware/aw/display",
+        "hardware/aw/display/include",
+        "hardware/libhardware/include",
+    ],
+
+    export_include_dirs: [
+        "include",
+        "disp2/include",
+    ],
+
+    srcs: [
+        "disp2/disputils.cpp",
+        "common/Debug.cpp",
+        "common/IonBuffer.cpp",
+    ],
+    shared_libs: [
+        "liblog",
+        "libion",
+    ],
+    export_shared_lib_headers: [
+        "libion",
+    ],
+    defaults: [
+        "sunxidisplayconfig_defaults",
+    ],
+}
+
+cc_library_static {
+    name: "libhwc-common-static",
+    srcs: [
+        "common/Layer.cpp",
+        "common/Display.cpp",
+        "common/DisplayConfig.cpp",
+        "common/DeviceConnection.cpp",
+        "common/DeviceManager.cpp",
+        "common/Debug.cpp",
+        "common/BufferPool.cpp",
+        "common/IonBuffer.cpp",
+        "common/utils.cpp",
+        "common/FramerateAuditor.cpp",
+        "common/Formats.cpp",
+        "common/ConfigManager.cpp",
+        "common/ColorMatrix.cpp",
+
+        "vendorservice/general/VendorServiceAdapter.cpp",
+
+        "rotator/RotatorManager.cpp",
+        "rotator/HardwareRotator.cpp",
+        "rotator/rotator-g2d.cpp",
+    ],
+    defaults: ["libhwc3_default_rules"],
+
+    static_libs: [
+        "vendor.display.config@1.0-drm-impl",
+    ],
+}
+

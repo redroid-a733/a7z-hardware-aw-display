@@ -1,0 +1,59 @@
+/*
+ * Copyright (C) 2024  Allwinnertech
+ * Author: yajianz <yajianz@allwinnertech.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+syntax = "proto2";
+
+package sunxi;
+
+option optimize_for = LITE_RUNTIME;
+
+message LayerInfo
+{
+    optional uint64 id               = 1;
+    optional uint64 handle           = 2;
+    optional uint32 composition      = 3;
+    optional uint32 zpos             = 4;
+    optional uint32 blending         = 5;
+    optional uint32 transform        = 6;
+    optional uint32 dataspace        = 7;
+    optional uint32 color            = 8;
+    optional uint32 pixelFormat      = 9;
+    optional uint32 compress         = 10;
+    optional uint32 planeId          = 11;
+    optional uint32 errorcode        = 12;
+
+    optional LayerRect displayFrame  = 13;
+    optional LayerRect crop          = 14;
+    optional float alpha             = 15;
+    optional float xScale            = 16;
+    optional float yScale            = 17;
+}
+
+message LayerRect
+{
+    required int32 left   = 1;
+    required int32 top    = 2;
+    required int32 right  = 3;
+    required int32 bottom = 4;
+}
+
+message FrameLayerTrack
+{
+    repeated LayerInfo layer = 1;
+    optional uint64 totalBandwidth = 2;
+}

@@ -1,0 +1,2 @@
+47807198d66322e96bb86d6a5fadcd6d13c2adb76a1e0b4ba146b7c86dc1a523 vendor.display.config@1.0::types
+dc3564e37f44a143aacfe4acd8e6c8fb38ebc2b3d56e4a42b1f7218595153e38 vendor.display.config@1.0::IDisplayConfig

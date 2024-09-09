@@ -1,0 +1,41 @@
+cc_library_static {
+    name: "vendor.display.config@1.0-drm-impl",
+    vendor: true,
+    srcs: [
+        "service.cpp",
+        "drmdisplayconfig.cpp",
+        "drmutils.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "libdrm",
+        "liblog",
+        "libhidlbase",
+        "libhidltransport",
+        "libutils",
+        "libui",
+        "libsync",
+        "vendor.display.config@1.0",
+    ],
+    include_dirs: [
+        "hardware/aw/display/include",
+        "hardware/aw/display/hwc-hal",
+        "hardware/aw/display/hwc-hal/include",
+        "hardware/libhardware/include",
+    ],
+
+    product_variables: {
+        platform_sdk_version: {
+            cflags: ["-DPLATFORM_SDK_VERSION=%d"],
+        },
+    },
+
+    cflags: [
+        "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
+        "-Wno-unused-function",
+    ],
+
+    local_include_dirs:  ["include"],
+    export_include_dirs: ["include"],
+}

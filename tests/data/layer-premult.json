@@ -1,0 +1,113 @@
+{
+    "CASE0": {
+        "CaseName": "AFBC_PREMULT_RGBA",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [1,1],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,1,1]
+                }
+            },
+            "Layer2": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 0.5,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [1,1],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 1,
+                    "Pattern": 1,
+                    "DisplayFrame": [0,0,1,1]
+                }
+            }
+        }
+    },
+
+    "CASE1": {
+        "CaseName": "AFBC_PREMULT_RGBA_mini",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            },
+            "Layer2": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 0.5,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 1,
+                    "Pattern": 1,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+
+    "CASE2": {
+        "CaseName": "AFBC_PREMULT_RGBA_mini2",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0.5,0.5,1,1]
+                }
+            },
+            "Layer2": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 1,
+                    "Pattern": 2,
+                    "DisplayFrame": [0.5,0.5,1,1]
+                }
+            }
+        }
+    }
+}

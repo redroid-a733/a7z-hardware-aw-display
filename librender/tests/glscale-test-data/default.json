@@ -1,0 +1,122 @@
+{
+    "CASE0": {
+        "CaseName": "1376x768-NV12-8bit",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/dump_AW_NV12_1376x768_351.dat",
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12",
+            "Compress": 0,
+            "Size": [1376, 768],
+            "Crop": [0, 0, 1360, 768]
+        },
+        "Output": {
+            "Size": [1280, 720],
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12"
+        }
+    },
+
+    "CASE1": {
+        "CaseName": "1920x1088-8bit-afbc",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/dump_AW_NV12_1920x1088_604.dat",
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12",
+            "Compress": 1,
+            "Size": [1920, 1088],
+            "Crop": [0, 0, 1920, 1080]
+        },
+        "Output": {
+            "Size": [1280, 720],
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12"
+        }
+    },
+
+    "CASE2": {
+        "CaseName": "1920x1088-YUV420P010",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/1920x1088_P010_1frame.yuv",
+            "PixelFormat": "HAL_PIXEL_FORMAT_YCBCR_P010",
+            "Compress": 0,
+            "Size": [1920, 1088],
+            "Crop": [0, 0, 1920, 1080]
+        },
+        "Output": {
+            "Size": [1280, 720],
+            "PixelFormat": "HAL_PIXEL_FORMAT_YCBCR_P010"
+        }
+    },
+
+    "CASE3": {
+        "CaseName": "3840x2160-8bit-afbc",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/h265_8bit_3840x2160_afbc.dat",
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12",
+            "Compress": 1,
+            "Size": [3840, 2160],
+            "Crop": [0, 0, 3840, 2160]
+        },
+        "Output": {
+            "Size": [1280, 720],
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12"
+        }
+    },
+
+    "CASE4": {
+        "CaseName": "3840x2160-10bit-afbc",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/h265_10bit_3840x2160_afbc.dat",
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV21_10bit",
+            "Compress": 1,
+            "Size": [3840, 2160],
+            "Crop": [0, 0, 3840, 2160]
+        },
+        "Output": {
+            "Size": [1280, 720],
+            "PixelFormat": "HAL_PIXEL_FORMAT_YCBCR_P010"
+        }
+    },
+
+    "CASE5": {
+        "CaseName": "1920x1088-10bit-afbc",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/h265_10bit_1920x1088_afbc.dat",
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV21_10bit",
+            "Compress": 1,
+            "Size": [1920, 1088],
+            "Crop": [0, 0, 1920, 1080]
+        },
+        "Output": {
+            "Size": [1280, 720],
+            "PixelFormat": "HAL_PIXEL_FORMAT_YCBCR_P010"
+        }
+    },
+
+    "CASE6": {
+        "CaseName": "640x480-NV12-8bit",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/dump_AW_NV12_640x480.dat",
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12",
+            "Compress": 0,
+            "Size": [640, 480],
+            "Crop": [0, 0, 640, 480]
+        },
+        "Output": {
+            "Size": [320, 240],
+            "PixelFormat": "HAL_PIXEL_FORMAT_AW_NV12"
+        }
+    },
+
+    "CASE7": {
+        "CaseName": "1280x720-NV21-8bit",
+        "Input": {
+            "FileName": "/vendor/etc/display/glscale-test-data/pp-1280x720-NV21.bin",
+            "PixelFormat": "HAL_PIXEL_FORMAT_YCrCb_420_SP",
+            "Compress": 0,
+            "Size": [1280, 720],
+            "Crop": [0, 0, 1280, 720]
+        },
+        "Output": {
+            "Size": [1200, 700],
+            "PixelFormat": "HAL_PIXEL_FORMAT_YCrCb_420_SP"
+        }
+    }
+}
+

@@ -1,0 +1,112 @@
+// Copyright (C) 2018 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+cc_defaults {
+    name: "drm_hwc_defaults",
+
+    shared_libs: [
+        "libcutils",
+        "libdrm",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libsync",
+        "libui",
+        "libutils",
+        "libhwc-postprocess",
+    ],
+
+    header_libs: [
+        "libui_headers",
+    ],
+
+    include_dirs: [
+        "hardware/aw/display/include",
+        "hardware/aw/display/hwc-hal",
+        "hardware/aw/display/hwc-hal/include",
+        "hardware/aw/display/hwc-hal/rotator",
+        "hardware/aw/gpu/include",
+        "hardware/aw/gpu",
+        "hardware/aw/display/drmconfig-service/include",
+    ],
+    //static_libs: ["libdrmhwc_utils"],
+
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
+        "-Wno-unused-function",
+        "-Wthread-safety",
+    ],
+
+    cppflags: [
+        "-DHWC2_INCLUDE_STRINGIFICATION",
+        "-DHWC2_USE_CPP11",
+        "-std=c++17",
+    ],
+
+    product_variables: {
+        platform_sdk_version: {
+            cflags: ["-DPLATFORM_SDK_VERSION=%d"],
+        },
+    },
+
+    relative_install_path: "hw",
+    vendor: true,
+}
+
+cc_library_static {
+    name: "sunxi-drmhwc-static",
+
+    srcs: [
+        "drmClient.cpp",
+        "drmCrtc.cpp",
+        "drmConnector.cpp",
+        "drmPipeline.cpp",
+        "drmMode.cpp",
+        "drmPlane.cpp",
+        "drmBuffer.cpp",
+        "drmVsyncThread.cpp",
+        "drmEventThread.cpp",
+        "drmAtomicRequest.cpp",
+
+        "drmDisplay.cpp",
+        "drmDeviceFactory.cpp",
+        "drmPowerManager.cpp",
+        "drmWriteback.cpp",
+        "drmHelper.cpp",
+        "drmHwcProxy.cpp",
+        "drmPerf.cpp",
+
+        "Compositor.cpp",
+    ],
+
+    static_libs: [
+        "sunxi-drmhwc-strategy-static",
+        "libhwc_dramdfs_static",
+        "layer_trace_proto",
+    ],
+
+    local_include_dirs:  ["include"],
+    export_include_dirs: ["include"],
+
+    defaults: [
+        "drm_hwc_defaults",
+        "sunxidisplayconfig_defaults",
+        "libgralloc_headers_defaults",
+        "libhwc3_platform_defaults",
+    ],
+}
+

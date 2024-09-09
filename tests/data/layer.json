@@ -1,0 +1,85 @@
+{
+    "CASE0": {
+        "CaseName": "fullscreen_layer",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [1,1],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,1,1]
+                }
+            }
+        }
+    },
+
+    "CASE1": {
+        "CaseName": "quarter_layer",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+    "CASE3": {
+        "CaseName": "rotate90_layer",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 4,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+    "CASE4": {
+        "CaseName": "rotate90_quarter_layer",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 4,
+                    "Size": [0.5,0.5],
+                    "Crop": [0,0,1,1],
+                    "Afbc": 0,
+                    "DisplayFrame": [0.5,0.5,1,1]
+                }
+            }
+        }
+    }
+}

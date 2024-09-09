@@ -1,0 +1,204 @@
+{
+"CASE0": {
+    "CaseName": "AfbcFirst",
+    "InputLayers": {
+        "Layer1": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                "Zorder": 1,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,320,180],
+                "Afbc": 1,
+                "DisplayFrame": [0,0,1280,720]
+            },
+            "Expect": {
+                "Composition": "Device",
+                "Channel": 0,
+                "Slot": 0
+            }
+        },
+        "Layer2": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                "Zorder": 2,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,10,10],
+                "Afbc": 0,
+                "DisplayFrame": [0,0,10,10]
+            },
+            "Expect": {
+                "Composition": "Client",
+                "Channel": -1,
+                "Slot": -1
+            }
+        },
+        "Layer3": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                "Zorder": 3,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,10,10],
+                "Afbc": 1,
+                "DisplayFrame": [0,20,10,10]
+            },
+            "Expect": {
+                "Composition": "Device",
+                "Channel": 1,
+                "Slot": 0
+            }
+        },
+        "Layer4": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                "Zorder": 4,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,10,10],
+                "Afbc": 1,
+                "DisplayFrame": [0,40,10,10]
+            },
+            "Expect": {
+                "Composition": "Device",
+                "Channel": 2,
+                "Slot": 0
+            }
+        },
+        "Layer5": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                "Zorder": 5,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,10,10],
+                "Afbc": 1,
+                "DisplayFrame": [0,60,10,10]
+            },
+            "Expect": {
+                "Composition": "Client",
+                "Channel": -1,
+                "Slot": -1
+            }
+        }
+    },
+
+    "ClientTarget": {
+        "Composition": "Device",
+        "Channel": 3,
+        "Slot": 0
+    }
+},
+"CASE1": {
+    "CaseName": "NotAfbcYuvFirst",
+    "InputLayers": {
+        "Layer1": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                "Zorder": 1,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,320,180],
+                "Afbc": 1,
+                "DisplayFrame": [0,0,320,180]
+            },
+            "Expect": {
+                "Composition": "Client",
+                "Channel": -1,
+                "Slot": -1
+            }
+        },
+        "Layer2": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                "Zorder": 2,
+                "Alpha": 1,
+                "BlendMode": "Premultiplied",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,320,180],
+                "Afbc": 0,
+                "DisplayFrame": [360,0,320,180]
+            },
+            "Expect": {
+                "Composition": "Device",
+                "Channel": 0,
+                "Slot": 0
+            }
+        }
+    },
+    "ClientTarget": {
+        "Composition": "Device",
+        "Channel": 1,
+        "Slot": 0
+    }
+},
+"CASE2": {
+    "CaseName": "AfbcChannelMaxOneLayer",
+    "InputLayers": {
+        "Layer1": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                "Zorder": 1,
+                "Alpha": 1,
+                "BlendMode": "None",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,320,180],
+                "Afbc": 1,
+                "DisplayFrame": [0,0,1280,720]
+            },
+            "Expect": {
+                "Composition": "Device",
+                "Channel": 0,
+                "Slot": 0
+            }
+        },
+        "Layer2": {
+            "Property": {
+                "PixelFormat": "HAL_PIXEL_FORMAT_RGBA_8888",
+                "Zorder": 2,
+                "Alpha": 1,
+                "BlendMode": "None",
+                "Composition": "Device",
+                "Dataspace": 0,
+                "Transform": 0,
+                "Crop": [0,0,320,180],
+                "Afbc": 1,
+                "DisplayFrame": [0,0,1280,720]
+            },
+            "Expect": {
+                "Composition": "Device",
+                "Channel": 1,
+                "Slot": 0
+            }
+        }
+    },
+    "ClientTarget": {
+        "Composition": "Invalid",
+        "Channel": -1,
+        "Slot": -1
+    }
+}
+}

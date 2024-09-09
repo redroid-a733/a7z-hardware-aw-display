@@ -1,0 +1,262 @@
+/*
+ * Copyright 2021 Allwinnertech Co., Ltd.
+ * Author: Yajiaz <yajianz@allwinnertech.com>
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include <stdio.h>
+#include <utils/String8.h>
+#include <ui/GraphicBuffer.h>
+#include <ui/Rect.h>
+#include <hardware/graphics-sunxi.h>
+
+#include <gui/ISurfaceComposer.h>
+#include <gui/Surface.h>
+#include <gui/SurfaceComposerClient.h>
+#include <cstdlib>
+
+#include "Engine.h"
+#include "EGLNativeBufferCache.h"
+#include "private_handle.h"
+
+#include "utils.h"
+#include "shader.h"
+
+static float scale_[2] = {1.0f, 1.0f};
+static int BufferWidht_  = 1200;
+static int BufferHeight_ = 1920;
+static int OutputFormat_ = HAL_PIXEL_FORMAT_RGBX_8888;
+
+const int textureWidth  = 480;
+const int textureHeight = 480;
+
+// source buffer with cpu write mask
+const int sourceImageUsage = android::GraphicBuffer::USAGE_SW_WRITE_OFTEN |
+        android::GraphicBuffer::USAGE_HW_TEXTURE | android::GraphicBuffer::USAGE_HW_RENDER;
+
+const int afbcSurfaceUsage =
+        android::GraphicBuffer::USAGE_HW_TEXTURE | android::GraphicBuffer::USAGE_HW_RENDER | GRALLOC_USAGE_PRIVATE_2;
+
+static android::sp<android::GraphicBuffer> textureBuffer;
+static android::sp<android::GraphicBuffer> outputSurface;
+
+static bool setupRGBATexSurface()
+{
+    int blockWidth = textureWidth > 16 ? textureWidth / 16 : 1;
+    int blockHeight = textureHeight > 16 ? textureHeight / 16 : 1;
+
+    textureBuffer =
+            new android::GraphicBuffer(textureWidth, textureHeight, HAL_PIXEL_FORMAT_RGBA_8888, sourceImageUsage);
+
+    printf("RGBA Texture GraphicBuffer LayerCount: %d\n", textureBuffer->getLayerCount());
+    dumpBufferHandleInfo(textureBuffer->getNativeBuffer()->handle);
+
+    char* buf = NULL;
+    android::status_t err = textureBuffer->lock(GRALLOC_USAGE_SW_WRITE_OFTEN, (void**)(&buf));
+    if (err != 0) {
+        fprintf(stderr, "textureBuffer->lock(...) failed: %d\n", err);
+        return false;
+    }
+
+    unsigned int stride = textureWidth * 4;
+    for (int y = 0; y < textureHeight; y++) {
+        unsigned int index = 0;
+        for (int x = 0; x < textureWidth; x++) {
+            int parityX = (x / blockWidth) & 1;
+            int parityY = (y / blockHeight) & 1;
+            unsigned char intensity = (parityX ^ parityY) ? 0 : 0xff;
+            buf[index + 0] = intensity;
+            buf[index + 1] = 0;
+            buf[index + 2] = 0;
+            buf[index + 3] = 0xff;
+
+            index += 4;
+        }
+        buf += stride;
+    }
+
+    err = textureBuffer->unlock();
+    if (err != 0) {
+        fprintf(stderr, "textureBuffer->unlock() failed: %d\n", err);
+        return false;
+    }
+
+    return true;
+}
+
+using ::android::IBinder;
+using ::android::Surface;
+using ::android::SurfaceControl;
+using ::android::SurfaceComposerClient;
+using Transaction = ::android::SurfaceComposerClient::Transaction;
+
+android::sp<SurfaceComposerClient> mFlinger;
+android::sp<SurfaceControl> mSurfaceControl;
+android::sp<Surface> mSurface;
+int mCurrentSlot;
+std::map<int, android::sp<android::GraphicBuffer>> mSlotMap;
+
+void asTransaction(const std::function<void(Transaction&)>& exec)
+{
+    Transaction t;
+    exec(t);
+    t.apply(true);
+}
+
+int dequeueBuffer(const android::sp<android::IGraphicBufferProducer>& producer, int w, int h)
+{
+    int slot = -1;
+    android::sp<android::Fence> fence;
+    uint64_t age;
+    android::FrameEventHistoryDelta timestamps;
+
+    const android::status_t dequeueResult =
+        producer->dequeueBuffer(&slot, &fence, w, h, OutputFormat_,
+                afbcSurfaceUsage, &age, &timestamps);
+
+    if (dequeueResult == android::IGraphicBufferProducer::BUFFER_NEEDS_REALLOCATION) {
+        android::sp<android::GraphicBuffer> newBuf;
+        producer->requestBuffer(slot, &newBuf);
+        mSlotMap[slot] = newBuf;
+    }
+
+    if ((slot == -1) || mSlotMap[slot].get() == nullptr) {
+        printf("dequeueBuffer error!\n");
+        return -1;
+    }
+
+    return slot;
+}
+
+int queueBuffer(const android::Rect& crop)
+{
+    const auto producer = mSurfaceControl->getIGraphicBufferProducer();
+
+    const auto displayTime = systemTime() + milliseconds_to_nanoseconds(100);
+    android::IGraphicBufferProducer::QueueBufferInput input(
+            /*timestamp=*/displayTime, /*isAutoTimestamp=*/false, HAL_DATASPACE_UNKNOWN,
+            /*crop=android::Rect::EMPTY_RECT*/ crop, NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW,
+            /*transform=*/0, android::Fence::NO_FENCE);
+    input.setSurfaceDamage(android::Region::INVALID_REGION);
+    android::IGraphicBufferProducer::QueueBufferOutput output;
+    producer->queueBuffer(mCurrentSlot, input, &output);
+
+    return 0;
+}
+
+static void createOutputSurface(int w, int h)
+{
+    mFlinger = new SurfaceComposerClient();
+    mSurfaceControl = mFlinger->createSurface(android::String8("afbc-surface"), w, h, OutputFormat_, 0);
+
+    mSurface = mSurfaceControl->getSurface();
+
+    asTransaction([&](Transaction& t) {
+        t.setLayer(mSurfaceControl, INT32_MAX - 4)
+                .setPosition(mSurfaceControl, 0, 0)
+                .setMatrix(mSurfaceControl, scale_[0], 0, 0, scale_[1]);
+    });
+}
+
+static bool setupClientTarget(int)
+{
+    int w = BufferWidht_;
+    int h = BufferHeight_;
+
+    createOutputSurface(w, h);
+
+    const auto producer = mSurfaceControl->getIGraphicBufferProducer();
+    const android::sp<android::IProducerListener> stubListener(new android::StubProducerListener);
+    android::IGraphicBufferProducer::QueueBufferOutput queueBufferOutput;
+    producer->connect(stubListener, NATIVE_WINDOW_API_EGL, true, &queueBufferOutput);
+
+    int slot = dequeueBuffer(producer, w, h);
+    if (slot >= 0) {
+        mCurrentSlot = slot;
+        outputSurface = mSlotMap[mCurrentSlot];
+        dumpBufferHandleInfo(outputSurface->getNativeBuffer()->handle);
+    }
+
+    return true;
+}
+
+void dumpGraphicBuffer(const char* name, buffer_handle_t buffer)
+{
+    if (buffer == nullptr)
+        return;
+
+    private_handle_t* phandle = (private_handle_t*)buffer;
+    char path[128] = {0};
+
+    sprintf(path, "/data/%s_gpudump_%s_%dx%d.dat", name, getHalPixelFormatString(phandle->format), phandle->width,
+            phandle->height);
+
+    dumpBuffer(buffer, path);
+    printf("dump video buffer: %s\n", path);
+}
+
+int main(int argc, char** argv)
+{
+    if (argc >= 3) {
+        BufferWidht_  = atoi(argv[1]);
+        BufferHeight_ = atoi(argv[2]);
+        printf("Source Buffer size: %dx%d\n", BufferWidht_, BufferHeight_);
+
+        if (argc == 4)
+            OutputFormat_ = HAL_PIXEL_FORMAT_RGBA_8888;
+    }
+
+    scale_[0] = 1200.0f / BufferWidht_;
+    scale_[1] = 1920.0f / BufferHeight_;
+
+    sunxi::EGLNativeBufferCache Cache;
+    sunxi::Engine* engine = new sunxi::Engine();
+
+    engine->initialize();
+    int err = engine->loadProgram(fullscreen_vertex_shader, fragment_shader);
+    if (err != 0) {
+        printf("Link shader program failed!\n");
+        exit(1);
+    }
+
+    android::String8 info = sunxi::EGLUtils::printGLInfo();
+    printf("OpenGL ES info:\n%s\n", info.c_str());
+
+    setupRGBATexSurface();
+    setupClientTarget(HAL_PIXEL_FORMAT_RGBA_8888);
+
+    sunxi::EGLNativeBuffer* buffer = Cache.wrap(textureBuffer);
+    sunxi::EGLNativeBuffer* client = Cache.wrap(outputSurface);
+
+    engine->makeCurrent(false);
+    engine->bindExternalTexture(buffer);
+    engine->bindFramebuffer(client);
+    engine->setViewport(0, 0, client->getWidth(), client->getHeight());
+    engine->blit();
+    engine->swapBuffer();
+
+    usleep(1000 * 3000);
+
+    //android::Rect crop{BufferWidht_/2, BufferHeight_};
+    queueBuffer(android::Rect::EMPTY_RECT);
+
+    dumpGraphicBuffer("src", textureBuffer->getNativeBuffer()->handle);
+    dumpGraphicBuffer("dst", outputSurface->getNativeBuffer()->handle);
+
+    printf("Input Enter to stop: \n");
+    getchar();
+
+    return 0;
+}
+

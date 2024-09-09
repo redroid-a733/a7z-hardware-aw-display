@@ -1,0 +1,169 @@
+{
+    "CASE0": {
+        "CaseName": "YV12_rotate0",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+    "CASE1": {
+        "CaseName": "YV12_rotate90",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 4,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+    "CASE2": {
+        "CaseName": "YV12_rotate180",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 3,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+    "CASE3": {
+        "CaseName": "YV12_rotate270",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 7,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,0.5]
+                }
+            }
+        }
+    },
+
+    "CASE4": {
+        "CaseName": "NV21_rotate0",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YCRCB_420_SP",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 0,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,1]
+                }
+            }
+        }
+    },
+
+    "CASE5": {
+        "CaseName": "NV21_rotate90",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 4,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,1]
+                }
+            }
+        }
+    },
+
+    "CASE6": {
+        "CaseName": "NV21_rotate180",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 3,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,1]
+                }
+            }
+        }
+    },
+
+    "CASE7": {
+        "CaseName": "NV21_rotate270",
+        "InputLayers": {
+            "Layer1": {
+                "Property": {
+                    "PixelFormat": "HAL_PIXEL_FORMAT_YV12",
+                    "Zorder": 1,
+                    "Alpha": 1,
+                    "BlendMode": "Premultiplied",
+                    "Composition": "Client",
+                    "Dataspace": 0,
+                    "Transform": 7,
+                    "Size": [1,1],
+                    "Crop": [0,0,0.5,0.5],
+                    "Afbc": 0,
+                    "DisplayFrame": [0,0,0.5,1]
+                }
+            }
+        }
+    }
+}

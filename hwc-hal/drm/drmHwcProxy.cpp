@@ -1,0 +1,149 @@
+/*
+ * Copyright (C) 2023  Allwinnertech
+ * Author: yajianz <yajianz@allwinnertech.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "drmHwcProxy.h"
+#include "drmDeviceFactory.h"
+#include "drmDisplay.h"
+#include "hwcdebug_defs.h"
+
+namespace sunxi {
+
+DrmHwcProxy::DrmHwcProxy(DrmDeviceFactory& factory)
+    : mDevicePool(factory)
+{ }
+
+int DrmHwcProxy::setDebugArgs(int display, int cmd, int arg0, int arg1)
+{
+    DLOGD("setDebugArgs: display.%d, cmd%d, arg0=%d, arg1=%d", display, cmd, arg0, arg1);
+    switch (cmd) {
+        case HWCDEBUG_LOG_TAG:
+            DLOGI("tag=%08x", arg1);
+            Debug::get().setDebugTag(arg1, true);
+            break;
+        case HWCDEBUG_DUMP_BUF:
+            DumpBufferRequest::get().updateRequest(display, arg0, arg1);
+            break;
+        case 0x0020DEAD:
+            notifyVendorDebugRequest(display, arg0, arg1);
+            break;
+        case 0x0030DEAD:
+            PerfRequest::get().toggleRequest();
+            break;
+        default:
+            DLOGW("unknow request cmd=%08x", cmd);
+            return -1;
+    }
+
+    return 0;
+}
+
+void DrmHwcProxy::notifyVendorDebugRequest(int display, int tag, int data)
+{
+    switch (tag) {
+        case FREEZE_OUTPUT:
+            mDevicePool.freezeOuput(display, data == 1 ? true : false);
+            break;
+        case AUTOSWITCH_COMPOSITION:
+            mDevicePool.autoswitchComposition(display, data == 1 ? true : false);
+            break;
+        case SET_COMPOSITION_STRATEGY:
+            mDevicePool.setCompositionStrategy(display, data);
+            break;
+        default:
+            DLOGW("unknow vendor debug request: %d", tag);
+            break;
+    }
+}
+
+int DrmHwcProxy::setColorEnhance(int display, ColorEnhance& enhance)
+{
+    return mDevicePool.setColorEnhance(display, enhance);
+}
+
+int DrmHwcProxy::setEnhanceDemo(int display, bool enable)
+{
+    return mDevicePool.setEnhanceDemo(display, enable);
+}
+
+int DrmHwcProxy::setGammaLut(int display, drm_color_lut* lut, int size)
+{
+    return mDevicePool.setGammaLut(display, lut, size);
+}
+
+int DrmHwcProxy::setPostprocess(int display, bool enabled)
+{
+    int ret = 0;
+    bool found = false;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            ret = device->setPostprocess(enabled);
+            found = true;
+        }
+    });
+
+    return found ? ret : -EINVAL;
+}
+
+/**
+ * @brief adjust sRGB gamut white point
+ *
+ * @param display
+ * @param whitepoint ARGB value of whitepoint in sRGB
+ * @return 0 on success
+ */
+int DrmHwcProxy::setWhitePoint(int display, hwc_color_t whitepoint)
+{
+    DLOGD("+++ setWhitePoint");
+    return mDevicePool.setWhitePoint(display, whitepoint);
+}
+
+int DrmHwcProxy::getPipelineInfo(int display, DrmPipeline::Info* info)
+{
+    bool found = false;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            *info = device->pipeline().getPipelineInfo();
+            found = true;
+        }
+    });
+
+    return found ? 0 : -EINVAL;
+}
+
+std::vector<DrmMode> DrmHwcProxy::getSupportedModes(int display)
+{
+    std::vector<DrmMode> modes;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            modes = device->pipeline().connector()->getSupportedModes();
+        }
+    });
+    return modes;
+}
+
+int DrmHwcProxy::writeback(int display, buffer_handle_t outbuf, int* fence)
+{
+    return mDevicePool.writeback(display, outbuf, fence);
+}
+
+int DrmHwcProxy::setMode(int display, uint32_t modeBlobId, const drmModeModeInfoPtr timing)
+{
+    return mDevicePool.setMode(display, modeBlobId, timing);
+}
+
+} // namespace sunxi
