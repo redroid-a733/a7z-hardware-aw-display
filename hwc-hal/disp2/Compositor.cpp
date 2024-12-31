@@ -24,6 +24,8 @@
 #include "helper.h"
 #include "hdrvividInterface.h"
 #include "utils.h"
+#include "PostProcessManager.h"
+#include "ConfigManager.h"
 
 using android::base::StringPrintf;
 
@@ -456,6 +458,147 @@ void Compositor::tryChangeDataSpace(CompositionContext *ctx, std::unique_ptr<Pla
     }
 }
 
+static void initShadowLayerFromPostprocessBuffer(const std::shared_ptr<Layer>& shadow,
+        const std::shared_ptr<Layer>& src, PostProcess::Output& ppbuf)
+{
+    shadow->setLayerBuffer(ppbuf.outbuf, dup(ppbuf.fence));
+    shadow->setLayerSourceCrop(hwc_frect_t{0.0, 0.0, static_cast<float>(ppbuf.width), static_cast<float>(ppbuf.height)});
+    shadow->setLayerTransform(static_cast<int>(src->transform()));
+
+    hwc_rect_t r = {0, 0, ppbuf.width, ppbuf.height};
+    hwc_region_t damage = {1, &r};
+    shadow->setLayerSurfaceDamage(damage);
+}
+
+const Layer* Compositor::postprocess(CompositionContext* ctx, std::vector<std::shared_ptr<ChannelConfig>>& configs)
+{
+    static bool sPostprocessState = false;
+
+    if (!mPostProcess)
+        return nullptr;
+
+    // prepare rotated buffer
+    for (auto iter = configs.begin(); iter != configs.end(); ++iter) {
+
+        int slotSize = 0;
+        std::shared_ptr<Layer> pplayer;
+
+        for (int i = 0; i < SLOT_PER_CHANNEL; ++i) {
+            if ((*iter)->Slots[i].Enable) {
+                slotSize++;
+                pplayer = (*iter)->Slots[i].InputLayer;
+            }
+        }
+        if (slotSize != 1)
+            continue;
+
+        if (isYuvFormat(pplayer) && !isAfbcBuffer(pplayer)) {
+            if (mPostProcess->tryPostProcess(pplayer, ctx->Viewport) != 0)
+                continue;
+
+            PostProcess::Output output;
+            if (mPostProcess->getPostProcessOutput(output) == 0) {
+                if (pplayer->transform() != HWC2::Transform::None) {
+                    initShadowLayerFromPostprocessBuffer(mShadowLayer, pplayer, output);
+                    // the ppBuffer fence should close here, we will not use it any more!
+                    close(output.fence);
+
+                    if (mRotator->tryUsingHardwareRotator(mShadowLayer) != 0) {
+                        DLOGW("can not transform the ppBuffer, just continue !");
+                        continue;
+                    }
+                    mRotator->postRotateTask(mShadowLayer->id());
+
+                    RotatedBuffer buf;
+                    int fence = -1;
+                    mRotator->getRotatedBuffer(mShadowLayer, &buf.buffer, &fence);
+                    buf.fence = android::base::unique_fd(fence);
+                    computeRotatedBufferCrop(mShadowLayer.get(), buf.buffer, buf.crop);
+                    DLOGD_IF(kTagPostProcess, "pp buffer size: %dx%d rotated buffer size: %dx%d", output.width, output.height, buf.buffer->width, buf.buffer->height);
+                    DLOGD_IF(kTagPostProcess, "buf crop(LTRB): [%d %d %d %d]", buf.crop.left, buf.crop.top, buf.crop.right, buf.crop.bottom);
+                    (*iter)->Slots[0].rotBuffer = std::move(buf);
+                    sPostprocessState = true;
+                    return pplayer.get();
+                } else {
+                    PostProcessBuffer buf;
+                    buf.buffer = output.outbuf;
+                    buf.width = output.width;
+                    buf.height = output.height;
+                    buf.fence = android::base::unique_fd(output.fence);
+                    DLOGD_IF(kTagPostProcess, "pp buffer size: %dx%d", output.width, output.height);
+                    (*iter)->Slots[0].ppBuffer = std::move(buf);
+                    sPostprocessState = true;
+                    return pplayer.get();
+                }
+            }
+        }
+    }
+
+    if (sPostprocessState && mPostProcess) {
+        mPostProcess->onDisable();
+        sPostprocessState = false;
+    }
+
+    return nullptr;
+}
+
+void Compositor::computeRotatedBufferCrop(const Layer* layer, const OutputBuffer_t* rotatedBuf, hwc_rect_t& outcrop)
+{
+    private_handle_t* handle = (private_handle_t*)layer->bufferHandle();
+
+    int32_t transform = static_cast<int32_t>(layer->transform());
+    hwc_rect_t crop = layer->sourceCrop();
+    hwc_rect_t tmp = crop;
+
+    switch (transform) {
+        case HAL_TRANSFORM_FLIP_V:
+            crop.top = handle->height - tmp.bottom;
+            crop.bottom = handle->height - tmp.top;
+            break;
+        case HAL_TRANSFORM_FLIP_H:
+            crop.left = rotatedBuf->width - tmp.right;
+            crop.right = rotatedBuf->width - tmp.left;
+            break;
+        case HAL_TRANSFORM_ROT_90:
+            // After rotate 90 degree, the last line of source buffer has been place
+            // at the first column of rotated buffer.
+            // crop.left   = (rotatedBuf->width - tmp.bottom) - (rotatedBuf->width -
+            // handle->height); crop.right  = (rotatedBuf->width - tmp.top)    - (rotatedBuf->width
+            // - handle->height);
+            crop.left = handle->height - tmp.bottom;
+            crop.right = handle->height - tmp.top;
+            crop.top = tmp.left;
+            crop.bottom = tmp.right;
+            break;
+        case HAL_TRANSFORM_ROT_180:
+            crop.left = rotatedBuf->width - tmp.right;
+            crop.right = rotatedBuf->width - tmp.left;
+            crop.top = handle->height - tmp.bottom;
+            crop.bottom = handle->height - tmp.top;
+            break;
+        case HAL_TRANSFORM_ROT_270:
+            crop.left = tmp.top;
+            crop.right = tmp.bottom;
+            crop.top = rotatedBuf->height - tmp.right;
+            crop.bottom = rotatedBuf->height - tmp.left;
+            break;
+        case HWC_TRANSFORM_FLIP_H_ROT_90:
+            crop.left = handle->height - tmp.bottom;
+            crop.right = handle->height - tmp.top;
+            crop.top = handle->width - tmp.right;
+            crop.bottom = handle->width - tmp.left;
+            break;
+        case HWC_TRANSFORM_FLIP_V_ROT_90:
+            crop.left = tmp.top;
+            crop.right = tmp.bottom;
+            crop.top = tmp.left;
+            crop.bottom = tmp.right;
+            break;
+    }
+
+    outcrop = crop;
+}
+
 void Compositor::prepare(CompositionContext *ctx)
 {
     DTRACE_FUNC();
@@ -494,11 +637,14 @@ void Compositor::prepare(CompositionContext *ctx)
     // We need to rearrange to match the hardware order.
     mDisplayEngine->rearrangeChannel(mAssignment->Configs);
 
+    const Layer* pplayer = postprocess(ctx, mAssignment->Configs);
+
     // post rotate task after validate finished
     if(mRotator != nullptr) {
         for (const std::shared_ptr<Layer>& layer : ctx->InputLayers) {
             if (layer->transform() != HWC2::Transform::None
-                    && layer->compositionFromValidated() == HWC2::Composition::Device)
+                    && layer->compositionFromValidated() == HWC2::Composition::Device
+                    && layer.get() != pplayer)
                 mRotator->postRotateTask(layer->id());
         }
     }
@@ -625,6 +771,17 @@ void Compositor::commit(CompositionContext* ctx)
 
         if(mRotator != nullptr) {
             mRotator->postCommit(fence.dup());
+        }
+
+        // release postprocess task
+        if (mPostProcess) {
+            mPostProcess->onDisplayed(fence.dup());
+
+            // destroy postprocess only after we had finish present this frame
+            if (mRequestDestroy) {
+                mDestroyPostProcessTask();
+                mRequestDestroy = false;
+            }
         }
 
         // clean up
@@ -979,6 +1136,34 @@ int Compositor::setupLayerConfig(
     bool useRotateBuffer = false;
     uniquefd buffer(dup(handle->share_fd));
 
+    /* setup postprocess output buffer */
+    if (slot.rotBuffer) {
+        acquireFence = uniquefd(dup(slot.rotBuffer->fence.get()));
+        buffer = uniquefd(dup(slot.rotBuffer->buffer->buffer->handle));
+        crop = slot.rotBuffer->crop;
+
+        info->fb.size[0].width = slot.rotBuffer->buffer->width;
+        info->fb.size[1].width = slot.rotBuffer->buffer->width / 2;
+        info->fb.size[2].width = slot.rotBuffer->buffer->width / 2;
+        info->fb.size[0].height = slot.rotBuffer->buffer->height;
+        info->fb.size[1].height = slot.rotBuffer->buffer->height / 2;
+        info->fb.size[2].height = slot.rotBuffer->buffer->height / 2;
+        info->fb.align[0] = slot.rotBuffer->buffer->align;
+        info->fb.align[1] = slot.rotBuffer->buffer->align;
+        info->fb.align[2] = slot.rotBuffer->buffer->align;
+        info->fb.format = toDispFormat(slot.rotBuffer->buffer->format);
+        useRotateBuffer = true;
+
+        goto SKIP_USE_ROTATOR;
+    } else if (slot.ppBuffer) {
+        handle = (private_handle_t *)slot.ppBuffer->buffer;
+        acquireFence = uniquefd(dup(slot.ppBuffer->fence.get()));
+        buffer = uniquefd(dup(handle->share_fd));
+        crop = Rect(slot.ppBuffer->width, slot.ppBuffer->height);
+
+        goto SKIP_USE_ROTATOR;
+    }
+
     // handle transform layer:
     // 1. replace the layer buffer handle with rotated buffer from RotatorManager
     // 2. transform the source crop
@@ -1055,6 +1240,7 @@ int Compositor::setupLayerConfig(
         }
     }
 
+SKIP_USE_ROTATOR:
     info->fb.crop.x = (long long)crop.left << 32;
     info->fb.crop.y = (long long)crop.top  << 32;
     info->fb.crop.width  = (long long)(crop.right - crop.left) << 32;
@@ -1229,6 +1415,37 @@ void Compositor::setCompositionStrategy(int strategy) {
     mUserSpecifiedStrategy = static_cast<StrategyType>(strategy);
 }
 
+int Compositor::setPostprocess(bool enable)
+{
+    if (enable) {
+        std::unique_lock<std::mutex> lock(mLock);
+        if (mPostProcess)
+            return 0;
+
+        mPostProcess = PostProcessManager::create(static_cast<PostProcess::PPType>(
+                ConfigManager::getInstance().getPostProcessType()));
+        // shadow layer to hosting the postprocess output and do buffer transform
+        mShadowLayer = std::make_shared<Layer>();
+    } else {
+        { // auto lock_guard
+            std::unique_lock<std::mutex> lock(mLock);
+            if (!mPostProcess) {
+                DLOGW("postprocess not enable yet!");
+                return -EINVAL;
+            }
+            mDestroyPostProcessTask = std::packaged_task<void()>([&] {
+                mPostProcess = nullptr;
+                mShadowLayer = nullptr;
+            });
+            mRequestDestroy = true;
+        }
+        auto waitfuture = mDestroyPostProcessTask.get_future();
+        waitfuture.get();
+    }
+
+    return 0;
+}
+
 void Compositor::onOutputFreezed(bool freezed)
 {
     if (mForceClientCompositionOnOutputFreezed) {
@@ -1247,7 +1464,7 @@ StrategyType Compositor::pickCompositionStrategy() const
     if (mUserSpecifiedStrategy)
         return mUserSpecifiedStrategy.value();
 
-    if (mCommitIdle && !mCommitVideo &&
+    if (mPrimary && mCommitIdle && !mCommitVideo &&
           mFrameRateAuditor.isNeedGPUComposiLastFrame()) {
         return eGPUOnly;
     }
@@ -1286,6 +1503,9 @@ void Compositor::dump(std::string& out)
     }
     out += std::string("\tLayer: \n");
     mLayerPlanner.dump(out);
+
+    if (mPostProcess)
+        mPostProcess->dump(out);
 
     mDePerf->dump(out);
 }

@@ -74,11 +74,17 @@ static void dumpBasicInfo(const std::string& outdir) {
         const char* path;
     } BasicInfoDatas__[] = {
             {"disp2sys", "/sys/class/disp/disp/attr/sys"},
+            {"drm-display", "/sys/kernel/debug/dri/0/state"},
             {"dmabufinfo", "/sys/kernel/debug/dma_buf/bufinfo"},
+            {"clk_summary", "/sys/kernel/debug/clk/clk_summary"},
+            {"mapunmap", "/proc/sunxi-drm/debug"},
             {nullptr, nullptr}, // End of arrary, please do not delete this line.
     };
 
     for (size_t i = 0; BasicInfoDatas__[i].name != nullptr; i++) {
+        if (!FileExists(BasicInfoDatas__[i].path)) {
+            continue;;
+        }
         auto contents = ReadFile(BasicInfoDatas__[i].path);
         if (!contents.ok()) {
             std::cerr << "Could not read input file: " << BasicInfoDatas__[i].path << ", " << contents.error()
@@ -102,6 +108,7 @@ static void dumpsys(const std::string& outdir)
     } DumpsysDatas__[] = {
             {"SurfaceFlinger", "dumpsys -t 3 SurfaceFlinger", "/sf.dumpsys"},
             {"display",        "dumpsys -t 3 display", "/display.dumpsys"},
+            {"window",         "dumpsys -t 3 window", "/window.dumpsys"},
             {"hdmi_control",   "dumpsys -t 3 hdmi_control", "/hdmi_control.dumpsys"},
             {nullptr, nullptr, nullptr}, // End of arrary, please do not delete this line.
     };

@@ -165,7 +165,10 @@ int DpDevice::performOptimalConfig(int enable)
 
     struct disp_device_config config;
     userSetting2Config(&config);
+    hwcBlank(1);
     setDeviceConfig(&config);
+    setClientDisplayMode(config.mode);
+    hwcBlank(0);
 
     dumpDeviceConfig("DP performOptimalConfig config", &config);
     updateDisplayAttribute(&config);
@@ -218,6 +221,7 @@ int DpDevice::performDefaultConfig(int enable)
     if (dirty) {
         hwcBlank(1);
         setDeviceConfig(&newconfig);
+        setClientDisplayMode(newconfig.mode);
         hwcBlank(0);
     }
     dd_info("performDefaultConfig dirty=%d", dirty);

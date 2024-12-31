@@ -27,7 +27,6 @@ namespace sunxi {
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
 
 ::vendor::display::config::V1_0::DisplayPortType drmConnector2dispType(int type);
-drm_color_lut* createGammaLutByColorTemperature(int size, int ct);
 
 } // namespace sunxi
 

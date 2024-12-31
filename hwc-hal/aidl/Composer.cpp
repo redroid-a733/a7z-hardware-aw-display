@@ -59,7 +59,7 @@ bool Composer::waitForClientDestroyedLocked(std::unique_lock<std::mutex>& lock) 
         // then create), sometimes the calls land in the composer service
         // inverted (create and then destroy). Wait for a brief period to
         // see if the existing client is destroyed.
-        constexpr const auto kTimeout = std::chrono::seconds(5);
+        constexpr const auto kTimeout = std::chrono::seconds(10);
         mClientDestroyedCondition.wait_for(lock, kTimeout,
                                            [this]() -> bool { return !mClientAlive; });
         if (mClientAlive) {
@@ -97,7 +97,9 @@ ndk::ScopedAStatus Composer::getCapabilities(std::vector<Capability>* caps) {
     DEBUG_LOG("%s", __FUNCTION__);
 
     caps->clear();
+#ifndef SUNXI_DRM_HWC_ENABLED
     caps->emplace_back(Capability::PRESENT_FENCE_IS_NOT_RELIABLE);
+#endif
     caps->emplace_back(Capability::SKIP_CLIENT_COLOR_TRANSFORM);
 
     return ndk::ScopedAStatus::ok();

@@ -107,6 +107,8 @@ protected:
     void hwcBlank(int blank);
     void hwcSetDataspace(int dataspace);
     void hwcSetMaxLuminance(int maxLuminance);
+    int setClientDisplayMode(int mode);
+    int setClientDisplayOutputInfo(int xres, int yres, int refreshRate);
 
     // mClient call into hwc impl
     sunxi::IHWCPrivateService& mClient;

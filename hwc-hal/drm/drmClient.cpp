@@ -19,10 +19,15 @@
 #include <android-base/stringprintf.h>
 #include <drm_fourcc.h>
 #include <xf86drm.h>
+#include <algorithm>
+#include <bitset>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Debug.h"
+#include "OutputBuffer.h"
 #include "drmBuffer.h"
 #include "drmClient.h"
 #include "drmConnector.h"
@@ -30,16 +35,12 @@
 #include "drmHelper.h"
 #include "drmPlane.h"
 #include "private_handle.h"
-#include "OutputBuffer.h"
 
 using unique_fd = android::base::unique_fd;
 
 namespace sunxi {
 
-DrmClient::DrmClient()
-{
-
-}
+DrmClient::DrmClient() {}
 
 DrmClient::~DrmClient()
 {
@@ -58,12 +59,22 @@ std::unique_ptr<DrmClient> DrmClient::create(const char* module)
     return device;
 }
 
-
 int DrmClient::init(const char* module)
 {
-    mFd = unique_fd(drmOpen(module, nullptr));
+    int fd, errorcode;
+    do {
+        // retry and wait for sunxi-drm driver ready
+        fd = drmOpen(module, nullptr);
+        if (fd < 0) {
+            errorcode = errno;
+            DLOGE("Open drm module '%s' failed, %s", module, strerror(errno));
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+    } while (fd < 0 && errorcode == ENOENT);
+
+    mFd = unique_fd(fd);
     if (mFd < 0) {
-        DLOGE("Open drm module '%s' failed, %s", module, strerror(errno));
+        DLOGE("Open drm module '%s' failed, %s", module, strerror(errorcode));
         return -ENODEV;
     }
 
@@ -106,21 +117,20 @@ int DrmClient::init(const char* module)
     return 0;
 }
 
-std::unique_ptr<DrmConnector> DrmClient::pickBestConnector(
+DrmConnector* DrmClient::pickBestConnector(
         const DrmCrtc* crtc, std::vector<std::unique_ptr<DrmConnector>>& connectors)
 {
-    std::unique_ptr<DrmConnector> result = nullptr;
+    DrmConnector* result = nullptr;
 
     for (auto it = connectors.begin(); it != connectors.end(); ++it) {
         // ignore writeback connector
-        if ((*it)->type() == DRM_MODE_CONNECTOR_WRITEBACK)
+        if ((*it)->type() == DRM_MODE_CONNECTOR_WRITEBACK || (*it)->busy())
             continue;
 
         // check if we should bind the crtc with this connector!
         if ((*it)->compatible(crtc)) {
             // okey, we got the best connector now!
-            result = std::move(*it);
-            connectors.erase(it);
+            result = it->get();
             break;
         }
     }
@@ -132,9 +142,8 @@ int DrmClient::bindDrmPipelines()
 {
     std::vector<std::unique_ptr<DrmPlane>> planes;
 
-    auto drmPlaneResources = DrmUniquePtr<drmModePlaneRes>(
-        drmModeGetPlaneResources(mFd.get()),
-        [](drmModePlaneRes* it) { drmModeFreePlaneResources(it); });
+    auto drmPlaneResources = DrmUniquePtr<drmModePlaneRes>(drmModeGetPlaneResources(mFd.get()),
+            [](drmModePlaneRes* it) { drmModeFreePlaneResources(it); });
 
     if (!drmPlaneResources) {
         DLOGE("Failed to get DRM plane resources");
@@ -153,8 +162,8 @@ int DrmClient::bindDrmPipelines()
         planes.emplace_back(std::move(plane));
     }
 
-    auto res = DrmUniquePtr<drmModeRes>(drmModeGetResources(mFd.get()),
-                                        [](drmModeRes* it) { drmModeFreeResources(it); });
+    auto res = DrmUniquePtr<drmModeRes>(
+            drmModeGetResources(mFd.get()), [](drmModeRes* it) { drmModeFreeResources(it); });
     if (!res) {
         DLOGE("Failed to get DrmClient resources");
         return -ENODEV;
@@ -204,7 +213,7 @@ int DrmClient::bindDrmPipelines()
         encoders.push_back(std::move(encoder));
 
         DLOGI("Encoder: %d type %-8s CRTC %p possible_crtcs %08x", e->encoder_id,
-              drmEncoderName(e->encoder_type), current, e->possible_crtcs);
+                drmEncoderName(e->encoder_type), current, e->possible_crtcs);
         drmModeFreeEncoder(e);
     }
 
@@ -232,11 +241,11 @@ int DrmClient::bindDrmPipelines()
 
     uint32_t internalId = 0;
     for (auto itr = crtcs.begin(); itr != crtcs.end();) {
-        std::unique_ptr<DrmCrtc> crtc = std::move(*itr);
-        std::unique_ptr<DrmConnector> connector = pickBestConnector(crtc.get(), connectors);
+        DrmCrtc* crtc = itr->get();
+        DrmConnector* connector = pickBestConnector(crtc, connectors);
         if (!connector) {
             DLOGW("%s: not suitable connector for CRTC.%d, ignore this crtc!", __FUNCTION__,
-                  crtc->getId());
+                    crtc->getId());
             ++itr;
             continue;
         }
@@ -256,9 +265,10 @@ int DrmClient::bindDrmPipelines()
             return -EINVAL;
         }
 
+        crtc->setPlanes(compatiblePlanes);
+
         uint32_t crtcId = crtc->getId();
-        auto pipeline = DrmPipeline::create(*this, internalId, std::move(crtc),
-                                            std::move(connector), compatiblePlanes);
+        auto pipeline = DrmPipeline::create(*this, internalId, crtc, connector);
         if (!pipeline) {
             DLOGE("%s: Failed to find plane for CRTC.%d", __FUNCTION__, crtcId);
             continue;
@@ -266,16 +276,107 @@ int DrmClient::bindDrmPipelines()
         }
 
         mPipelines.emplace(crtcId, std::move(pipeline));
-        itr = crtcs.erase(itr);
+        ++itr;
         internalId++;
     }
 
     LOG_ALWAYS_FATAL_IF(internalId == 0, "not any available drm pipeline !");
 
+    mCrtcs = std::move(crtcs);
+    mConnectors = std::move(connectors);
+
     return 0;
 }
 
-int DrmClient::waitVBlank(drmVBlank* vblank) {
+int DrmClient::remapPipelines(std::vector<PipelineMapping>& mapping)
+{
+    mapping.clear();
+    std::vector<DrmConnector*> connectors;
+
+    // sort the connector by priority
+    std::for_each(mConnectors.begin(), mConnectors.end(),
+            [&](const std::unique_ptr<DrmConnector>& connector) {
+                connectors.push_back(connector.get());
+            });
+    std::sort(connectors.begin(), connectors.end(),
+            [](DrmConnector* a, DrmConnector* b) { return a->priority() > b->priority(); });
+
+    int displayId = 0;
+    int maxDisplayNum = mCrtcs.size();
+    std::bitset<8> crtcMask{0}; // 8 is enought for max display num
+    mapping.reserve(maxDisplayNum);
+
+    // find out the first 2 connected connector, and bind them to crtc
+    for (int i = 0; i < connectors.size() && mapping.size() < maxDisplayNum; ++i) {
+        DrmConnector* ptrcon = connectors[i];
+        if (ptrcon->connection() == DRM_MODE_CONNECTED &&
+                ptrcon->type() != DRM_MODE_CONNECTOR_WRITEBACK) {
+
+            // lambda function to find a suitable crtc for given connector
+            // TODO:
+            // Some connectors may have their preferred crtcs, for example,
+            // HDMI needs to be bound to CRTC.0, because it needs to output 4k video.
+            auto findCrtc = [&](DrmConnector* c) -> DrmCrtc* {
+                for (int i = 0; i < mCrtcs.size(); i++) {
+                    if (c->compatible(mCrtcs[i].get()) && !crtcMask.test(i)) {
+                        crtcMask.set(i, true);
+                        return mCrtcs[i].get();
+                    }
+                }
+                return nullptr;
+            };
+
+            DrmCrtc* crtc = findCrtc(ptrcon);
+            if (crtc) {
+                mapping.push_back({displayId, crtc, ptrcon});
+                displayId++;
+            }
+        }
+    }
+
+    for (int i = 0; i < mapping.size(); i++) {
+        const PipelineMapping& m = mapping[i];
+        DLOGI("display[%d] CRTC.%d = %p, connector.%d = %p type = %s", i, m.crtc->getId(), m.crtc,
+                m.connector->getId(), m.connector, drmConnectorName(m.connector->type()));
+    }
+
+    return 0;
+}
+
+std::shared_ptr<DrmPipeline> DrmClient::getOrCreatePipeline(DrmCrtc* crtc, DrmConnector* connector)
+{
+    uint32_t id = crtc->getId();
+
+    if (mPipelines.count(id)) {
+        std::shared_ptr<DrmPipeline>& pipeline = mPipelines[id];
+        if (!pipeline->varyFrom(crtc, connector)) {
+            // the pipeline does not change, just return the previous object
+            return pipeline;
+        }
+        mPipelines.erase(id);
+    }
+
+    // Generate DrmPipeline internal id
+    uint32_t internalId = 0;
+    for (auto& [k, v] : mPipelines) {
+        internalId = std::max(internalId, v->getId());
+    }
+    ++internalId;
+
+    auto pipeline = DrmPipeline::create(*this, internalId, crtc, connector);
+    if (!pipeline) {
+        DLOGE("%s: Failed to create DrmPipeline for CRTC.%d", __FUNCTION__, id);
+        return nullptr;
+    }
+    pipeline->update();
+
+    mPipelines.emplace(id, std::move(pipeline));
+
+    return mPipelines[id];
+}
+
+int DrmClient::waitVBlank(drmVBlank* vblank)
+{
     return drmWaitVBlank(mFd.get(), vblank);
 }
 
@@ -283,17 +384,17 @@ std::vector<DrmPipeline::Info> DrmClient::getAvailablePipelines() const
 {
     std::vector<DrmPipeline::Info> ret;
 
-    for (const auto& it: mPipelines) {
+    for (const auto& it : mPipelines) {
         auto info = it.second->getPipelineInfo();
         ret.push_back(info);
     }
     return ret;
 }
 
-std::vector<DrmPipeline*> DrmClient::getPipelines() const
+std::vector<std::shared_ptr<DrmPipeline>> DrmClient::getPipelines() const
 {
-    std::vector<DrmPipeline*> ret;
-    for (const auto& it : mPipelines) ret.push_back(it.second.get());
+    std::vector<std::shared_ptr<DrmPipeline>> ret;
+    for (const auto& it : mPipelines) ret.push_back(it.second);
     return ret;
 }
 
@@ -346,20 +447,22 @@ std::tuple<int, std::shared_ptr<DrmBuffer>> DrmClient::createDrmFramebuffer(
         if (DRM_BIT_MASK_EQ(buffer->mModifiers[0], DRM_FORMAT_MOD_ARM_AFBC(0)) ||
                 DRM_BIT_MASK_EQ(buffer->mModifiers[0], DRM_FORMAT_MOD_PVR_FBCDC(0))) {
             ret = drmModeAddFB2WithModifiers(mFd.get(), buffer->mWidth, buffer->mHeight,
-                                             buffer->mDrmFormat, buffer->mPlaneHandles,
-                                             buffer->mPlanePitches, buffer->mPlaneOffsets,
-                                             buffer->mModifiers, &framebuffer,
-                                             DRM_MODE_FB_MODIFIERS);
+                    buffer->mDrmFormat, buffer->mPlaneHandles, buffer->mPlanePitches,
+                    buffer->mPlaneOffsets, buffer->mModifiers, &framebuffer, DRM_MODE_FB_MODIFIERS);
         } else {
             ret = drmModeAddFB2(mFd.get(), buffer->mWidth, buffer->mHeight, buffer->mDrmFormat,
-                                buffer->mPlaneHandles, buffer->mPlanePitches, buffer->mPlaneOffsets,
-                                &framebuffer, 0);
+                    buffer->mPlaneHandles, buffer->mPlanePitches, buffer->mPlaneOffsets,
+                    &framebuffer, 0);
         }
         if (ret) {
             const int* aligns = getAwByteAlign(phandle);
             DLOGE("drmModeAddFB2 failed: %s (errno %d)", strerror(errno), errno);
-            DLOGE("drmModeAddFB2 failed: size=%dx%d format=%s modifier=0x%" PRIx64, buffer->mWidth, buffer->mHeight, fourccToString(buffer->mDrmFormat).c_str(), buffer->mModifiers[0]);
-            DLOGE("drmModeAddFB2 failed: pitches: %d-%d-%d offsets: %d-%d-%d", buffer->mPlanePitches[0], buffer->mPlanePitches[1], buffer->mPlanePitches[2], buffer->mPlaneOffsets[0], buffer->mPlaneOffsets[1], buffer->mPlaneOffsets[2]);
+            DLOGE("drmModeAddFB2 failed: size=%dx%d format=%s modifier=0x%" PRIx64, buffer->mWidth,
+                    buffer->mHeight, fourccToString(buffer->mDrmFormat).c_str(),
+                    buffer->mModifiers[0]);
+            DLOGE("drmModeAddFB2 failed: pitches: %d-%d-%d offsets: %d-%d-%d",
+                    buffer->mPlanePitches[0], buffer->mPlanePitches[1], buffer->mPlanePitches[2],
+                    buffer->mPlaneOffsets[0], buffer->mPlaneOffsets[1], buffer->mPlaneOffsets[2]);
             DLOGE("drmModeAddFB2 failed: aw byte align: %d-%d-%d", aligns[0], aligns[1], aligns[2]);
             return std::make_tuple(-1, nullptr);
         }
@@ -405,18 +508,17 @@ std::tuple<int, std::shared_ptr<DrmBuffer>> DrmClient::createDrmFramebuffer(
         uint32_t framebuffer = 0;
         if (buffer->mModifiers[0] & DRM_FORMAT_MOD_ARM_AFBC(0)) {
             ret = drmModeAddFB2WithModifiers(mFd.get(), buffer->mWidth, buffer->mHeight,
-                                             buffer->mDrmFormat, buffer->mPlaneHandles,
-                                             buffer->mPlanePitches, buffer->mPlaneOffsets,
-                                             buffer->mModifiers, &framebuffer,
-                                             DRM_MODE_FB_MODIFIERS);
+                    buffer->mDrmFormat, buffer->mPlaneHandles, buffer->mPlanePitches,
+                    buffer->mPlaneOffsets, buffer->mModifiers, &framebuffer, DRM_MODE_FB_MODIFIERS);
         } else {
             ret = drmModeAddFB2(mFd.get(), buffer->mWidth, buffer->mHeight, buffer->mDrmFormat,
-                                buffer->mPlaneHandles, buffer->mPlanePitches, buffer->mPlaneOffsets,
-                                &framebuffer, 0);
+                    buffer->mPlaneHandles, buffer->mPlanePitches, buffer->mPlaneOffsets,
+                    &framebuffer, 0);
         }
         if (ret) {
             DLOGE("drmModeAddFB2 failed: %s (errno %d)", strerror(errno), errno);
-            DLOGE("drmModeAddFB2 failed: size=%dx%d format=%s", buffer->mWidth, buffer->mHeight, fourccToString(buffer->mDrmFormat).c_str());
+            DLOGE("drmModeAddFB2 failed: size=%dx%d format=%s", buffer->mWidth, buffer->mHeight,
+                    fourccToString(buffer->mDrmFormat).c_str());
             return std::make_tuple(-1, nullptr);
         }
         buffer->mDrmFramebuffer = framebuffer;
@@ -497,6 +599,12 @@ void DrmClient::cleanupEmptyCachedElements()
             ++it;
         }
     }
+}
+
+void DrmClient::traverseConnectors(const DrmClient::ConnectorVisitor& vistor)
+{
+    std::for_each(mConnectors.begin(), mConnectors.end(),
+            [&](std::unique_ptr<DrmConnector>& connector) { vistor(connector.get()); });
 }
 
 using android::base::StringPrintf;

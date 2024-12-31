@@ -89,7 +89,7 @@ static int pq_core(pq_request_t* request)
                 pqal_->get_hardware_info(&id, &version, &gamma_bitwidth);
                 hwinfo->ic_code = id;
                 hwinfo->de_version = version;
-		hwinfo->gamma_bitwidth = gamma_bitwidth;
+                hwinfo->gamma_bitwidth = gamma_bitwidth;
                 request->base.ack_callback((const char*)packet, packet->size);
             } else {
                 struct platform_version_packet* hwinfo = (struct platform_version_packet*)packet->data;
@@ -334,6 +334,27 @@ static int pq_core(pq_request_t* request)
                 pqdata_save(hwdata->port, head->id, index, data, size);
             }
             break;
+
+        case DLC_CTRL:
+            if (packet->cmd == CMD_GET) {
+                char* data = packet->data;
+                int size = packet->size - sizeof(struct pq_package);
+                dlogd("start process DLC_CTRL read");
+                pqal_->get_dlc(data, size);
+                request->base.ack_callback((const char*)packet, packet->size);
+            } else {
+                const char* data = packet->data;
+                int size = packet->size - sizeof(struct pq_package);
+                dlogd("start process DLC_CTRL write");
+                pqal_->set_dlc(data, size);
+                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                request->base.ack_callback((const char*)reply, reply->size);
+                const struct hardware_data* hwdata = pq_hardware_data();
+                int index = pqal_->get_packet_store_index(head->id, data, size);
+                pqdata_save(hwdata->port, head->id, index, data, size);
+            }
+            break;
+
 
         case DEBAND_CTRL:
             if (packet->cmd == CMD_GET) {

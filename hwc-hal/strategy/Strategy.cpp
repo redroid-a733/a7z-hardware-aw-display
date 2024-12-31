@@ -264,8 +264,8 @@ bool StrategyHardwareFirst::HWChannel::match(
         }
     }*/
 
-    if (fabs(zoom.x - mZoomFactor.x) > EPSINON
-            || fabs(zoom.y - mZoomFactor.y) > EPSINON) {
+    if (fabs(zoom.x - mZoomFactor.x) != 0
+            || fabs(zoom.y - mZoomFactor.y) != 0) {
         return false;
     }
 

@@ -36,7 +36,7 @@ public:
             PostProcess::PPType = PostProcess::POST_PROCESS_DUMMY);
 
     ~PostProcessManager();
-    int tryPostProcess(const std::shared_ptr<Layer>& layer);
+    int tryPostProcess(const std::shared_ptr<Layer>& layer, Rect viewport);
     int getPostProcessOutput(PostProcess::Output& output);
     void onDisplayed(int releaseFenceFd);
     void onDisable();

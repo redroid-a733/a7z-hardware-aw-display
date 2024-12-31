@@ -35,6 +35,7 @@ public:
     std::shared_ptr<DeviceBase> getPrimaryDevice() override;
     int32_t getHwIdx(int32_t logicId);
     int32_t publicVendorService() override;
+    void setDeviceManager(DeviceManager*) override { /*TODO*/ }
     void dump(std::string&) override { /*TODO*/ }
 
 // IVendorInterface interface
@@ -50,6 +51,7 @@ public:
     int freezeOuput(int display, bool enabled) override;
     int autoswitchComposition(int display, bool enabled) override;
     int setCompositionStrategy(int display, int strategy) override;
+    int setPostprocess(int display, int enable) override;
     int getPowerMode(int display) override;
 
 private:

@@ -30,13 +30,15 @@
 #include "EGLNativeBufferCache.h"
 #include "private_handle.h"
 
-#include "utils.h"
+#include "pattern.h"
 #include "shader.h"
+#include "utils.h"
 
 static float scale_[2] = {1.0f, 1.0f};
 static int BufferWidht_  = 1200;
 static int BufferHeight_ = 1920;
 static int OutputFormat_ = HAL_PIXEL_FORMAT_RGBX_8888;
+static std::string pattern_ = "default";
 
 const int textureWidth  = 480;
 const int textureHeight = 480;
@@ -63,27 +65,33 @@ static bool setupRGBATexSurface()
     dumpBufferHandleInfo(textureBuffer->getNativeBuffer()->handle);
 
     char* buf = NULL;
-    android::status_t err = textureBuffer->lock(GRALLOC_USAGE_SW_WRITE_OFTEN, (void**)(&buf));
+    int32_t bpp, stride;
+    android::status_t err =
+            textureBuffer->lock(GRALLOC_USAGE_SW_WRITE_OFTEN, (void**)(&buf), &bpp, &stride);
     if (err != 0) {
         fprintf(stderr, "textureBuffer->lock(...) failed: %d\n", err);
         return false;
     }
 
-    unsigned int stride = textureWidth * 4;
-    for (int y = 0; y < textureHeight; y++) {
-        unsigned int index = 0;
-        for (int x = 0; x < textureWidth; x++) {
-            int parityX = (x / blockWidth) & 1;
-            int parityY = (y / blockHeight) & 1;
-            unsigned char intensity = (parityX ^ parityY) ? 0 : 0xff;
-            buf[index + 0] = intensity;
-            buf[index + 1] = 0;
-            buf[index + 2] = 0;
-            buf[index + 3] = 0xff;
+    if (pattern_.compare("smpte") == 0) {
+        rgb_info layout = {{8, 0}, {8, 8}, {8, 16}, {8, 24}};
+        fill_smpte_rgb32(&layout, buf, textureWidth, textureHeight, stride);
+    } else {
+        for (int y = 0; y < textureHeight; y++) {
+            unsigned int index = 0;
+            for (int x = 0; x < textureWidth; x++) {
+                int parityX = (x / blockWidth) & 1;
+                int parityY = (y / blockHeight) & 1;
+                unsigned char intensity = (parityX ^ parityY) ? 0 : 0xff;
+                buf[index + 0] = intensity;
+                buf[index + 1] = 0;
+                buf[index + 2] = 0;
+                buf[index + 3] = 0xff;
 
-            index += 4;
+                index += 4;
+            }
+            buf += stride;
         }
-        buf += stride;
     }
 
     err = textureBuffer->unlock();
@@ -206,15 +214,31 @@ void dumpGraphicBuffer(const char* name, buffer_handle_t buffer)
     printf("dump video buffer: %s\n", path);
 }
 
+static int stringToHalFormat(const char* str)
+{
+    std::string name(str);
+    if (name.compare("RGBA") == 0) return HAL_PIXEL_FORMAT_RGBA_8888;
+    if (name.compare("RGBX") == 0) return HAL_PIXEL_FORMAT_RGBX_8888;
+    if (name.compare("RGB565") == 0) return HAL_PIXEL_FORMAT_RGB_565;
+
+    return HAL_PIXEL_FORMAT_RGBA_8888;
+}
+
+/*
+ * Usage: afbc-render <width> <height> <RGBA|RGBX|RGB565> <default|smpte>
+ */
 int main(int argc, char** argv)
 {
     if (argc >= 3) {
-        BufferWidht_  = atoi(argv[1]);
+        BufferWidht_ = atoi(argv[1]);
         BufferHeight_ = atoi(argv[2]);
         printf("Source Buffer size: %dx%d\n", BufferWidht_, BufferHeight_);
 
-        if (argc == 4)
-            OutputFormat_ = HAL_PIXEL_FORMAT_RGBA_8888;
+        if (argc >= 4)
+            OutputFormat_ = stringToHalFormat(argv[3]);
+        if (argc >= 5) {
+            pattern_ = std::string(argv[4]);
+        }
     }
 
     scale_[0] = 1200.0f / BufferWidht_;

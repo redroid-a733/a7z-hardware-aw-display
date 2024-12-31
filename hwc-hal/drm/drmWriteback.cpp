@@ -46,7 +46,6 @@ void DrmWriteback::loadProperties()
     // callback to parse supported writeback formats
     PropertyCallback callback = [&](const char* name, uint64_t value) {
         if (std::string("WRITEBACK_PIXEL_FORMATS").compare(name) == 0) {
-            // drmModeFormatModifierIterator iter = {0, 0, 0, 0};
             drmModePropertyBlobPtr blob;
             blob = drmModeGetPropertyBlob(fd.get(), value);
             if (!blob) {
@@ -94,6 +93,15 @@ std::unique_ptr<DrmWriteback::Request> DrmWriteback::createRequest(buffer_handle
     request->fb_prop = &mWritebackFramebuffer;
     request->fence_prop = &mOutFence;
 
+    return request;
+}
+
+std::unique_ptr<DrmWriteback::Request> DrmWriteback::disable()
+{
+    std::unique_ptr<Request> request = std::make_unique<Request>();
+    request->wbcon = mConnector.get();
+    request->fb_prop = &mWritebackFramebuffer;
+    request->fence_prop = &mOutFence;
     return request;
 }
 

@@ -42,6 +42,8 @@ message LayerInfo
     optional float alpha             = 15;
     optional float xScale            = 16;
     optional float yScale            = 17;
+
+    optional uint64 features         = 18;
 }
 
 message LayerRect

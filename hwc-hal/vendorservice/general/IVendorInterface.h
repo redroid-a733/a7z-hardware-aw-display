@@ -49,6 +49,7 @@ public:
     virtual int setCompositionStrategy(int display, int strategy) { return 0; }
     virtual int getPowerMode(int display);
     virtual int setColorEnhance(int display, ColorEnhance& enhance) { return 0; }
+    virtual int setPostprocess(int display, int enable) { return 0; }
 
     virtual ~IVendorInterface() = default;
 };

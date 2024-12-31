@@ -25,7 +25,10 @@
 /* uncomment the next line to enable VERBOSE messages! */
 #define LOG_NDEBUG 0
 
-#ifndef LOG_TAG
+#ifdef LOG_TAG
+#undef LOG_TAG
+#define LOG_TAG "DRMDisplayConfig"
+#else
 #define LOG_TAG "DRMDisplayConfig"
 #endif
 
@@ -33,6 +36,12 @@
 
 #ifdef __cplusplus
 #include <android-base/logging.h>
+#include <utils/Log.h>
 
 #define DRM_CONFIG_LOG(level) LOG(level)
+
+#define dd_info(x, ...)  ALOGI(x, ##__VA_ARGS__)
+#define dd_warn(x, ...)  ALOGW(x, ##__VA_ARGS__)
+#define dd_error(x, ...) ALOGE("[%s:%d] " x, __func__, __LINE__, ##__VA_ARGS__)
+
 #endif

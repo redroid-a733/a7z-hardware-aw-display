@@ -35,6 +35,7 @@ static constexpr int mode = 0/*ANDROID_LOG_NONBLOCK*/;
 static constexpr unsigned id_mask =
         (1 << LOG_ID_MAIN) | (1 << LOG_ID_SYSTEM) | (1 << LOG_ID_CRASH) /* | (1 << LOG_ID_KERNEL) */;
 
+/*
 static void pinLogFile(int fd, size_t sizeKB)
 {
     // Ignore errors.
@@ -43,7 +44,6 @@ static void pinLogFile(int fd, size_t sizeKB)
     fallocate(fd, FALLOC_FL_KEEP_SIZE, 0, (sizeKB << 10));
 }
 
-/*
 static void unpinLogFile(const char* pathname)
 {
     int fd = open(pathname, O_WRONLY | O_CLOEXEC);
@@ -56,14 +56,15 @@ static void unpinLogFile(const char* pathname)
 }
 */
 
-static FILE* openLogFile(const char* path, size_t sizeKB)
+static FILE* openLogFile(const char* path, size_t /*sizeKB*/)
 {
     int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR | S_IRGRP);
     if (fd == -1) {
         error(EXIT_FAILURE, errno, "couldn't open output file '%s'", path);
     }
     chmod(path, 0660);
-    pinLogFile(fd, sizeKB);
+    // cause fwrite error on android15 ...
+    // pinLogFile(fd, sizeKB);
     return fdopen(fd, "w");
 }
 

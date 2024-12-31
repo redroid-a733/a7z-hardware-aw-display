@@ -15,11 +15,14 @@
  */
 
 #include <array>
+#include <chrono>
 #include <numeric>
 #include <sstream>
+#include <thread>
 #include <android-base/stringprintf.h>
 #include <sync/sync.h>
 #include <cutils/properties.h>
+#include <utils/Timers.h>
 
 #include "Debug.h"
 #include "Display.h"
@@ -76,7 +79,7 @@ HWC2::Error Display::hotplugIn(int32_t id)
 HWC2::Error Display::hotplugOut(int32_t id)
 {
     ALOG_ASSERT(id == mHandle);
-    DLOGI("Display[%lld] %p hotplug out", mHandle);
+    DLOGI("Display[%lld] %p hotplug out", mHandle, this);
 
     /*
      * Device had plugout, clean the layers and framebuffertarget!
@@ -185,26 +188,40 @@ HWC2::Error Display::getDisplayAttribute(
 {
     syncDisplayConfig();
 
+    DeviceBase::Config* config = [&]() -> DeviceBase::Config* {
+        for (int i = 0; i < mSupportedConfigs.size(); ++i) {
+            if (mSupportedConfigs[i].configId == id) {
+                return &mSupportedConfigs[i];
+            }
+        }
+        if (mActiveConfig.configId == id)
+            return &mActiveConfig;
+        return nullptr;
+    }();
+
+    if (!config)
+        return HWC2::Error::BadConfig;
+
     auto what = static_cast<HWC2::Attribute>(attribute);
     switch (what) {
       case HWC2::Attribute::Width:
-        *value = mActiveConfig.width;
+        *value = config->width;
         break;
       case HWC2::Attribute::Height:
-        *value = mActiveConfig.height;
+        *value = config->height;
         break;
       case HWC2::Attribute::VsyncPeriod:
         // in nanoseconds
-        *value = 1000 * 1000 * 1000 / mActiveConfig.refreshRate;
+        *value = config->vsyncPeriodNanos;
         break;
       case HWC2::Attribute::DpiX:
-        *value = mActiveConfig.dpix;
+        *value = config->dpix;
         break;
       case HWC2::Attribute::DpiY:
-        *value = mActiveConfig.dpiy;
+        *value = config->dpiy;
         break;
       case HWC2::Attribute::ConfigGroup:
-        *value = 0;
+        *value = config->configGroup;
         break;
       default:
         *value = -1;
@@ -213,16 +230,24 @@ HWC2::Error Display::getDisplayAttribute(
     return HWC2::Error::None;
 }
 
-HWC2::Error Display::getDisplayConfigs(uint32_t *num_configs, hwc2_config_t *configs)
+HWC2::Error Display::getDisplayConfigs(uint32_t* num_configs, hwc2_config_t* configs)
 {
-    // TODO: add multi configs supported.
     if (!configs) {
-        *num_configs = 1;
+        *num_configs = std::max(1, (int)mSupportedConfigs.size());
         return HWC2::Error::None;
     }
 
-    configs[0] = mActiveConfig.configId;
-    *num_configs = 1;
+    if (mSupportedConfigs.size() > 1) {
+        uint32_t wrote = 0;
+        for (int i = 0; i < mSupportedConfigs.size() && i < *num_configs; ++i) {
+            configs[i] = mSupportedConfigs[i].configId;
+            wrote++;
+        }
+        *num_configs = wrote;
+    } else {
+        configs[0] = mActiveConfig.configId;
+        *num_configs = 1;
+    }
     return HWC2::Error::None;
 }
 
@@ -314,7 +339,13 @@ HWC2::Error Display::setActiveConfig(hwc2_config_t config)
         return HWC2::Error::BadDisplay;
     }
 
-    return mConnection->setActiveConfig(config);
+    HWC2::Error ret = mConnection->setActiveConfig(config);
+    if (ret == HWC2::Error::None) {
+        mActiveConfig.configId = mConnection->getActiveConfig();
+        mActiveConfig.refreshRate = mConnection->getRefreshRate();
+    }
+
+    return ret;
 }
 
 HWC2::Error Display::setActiveConfigWithConstraints(int32_t config, bool seamless,
@@ -323,7 +354,15 @@ HWC2::Error Display::setActiveConfigWithConstraints(int32_t config, bool seamles
     if (mConnection.getDeviceHubReady() == false) {
         return HWC2::Error::BadDisplay;
     }
-    return mConnection->setActiveConfigWithConstraints(config, seamless, desiredTimeNanos, out);
+
+    HWC2::Error ret =
+            mConnection->setActiveConfigWithConstraints(config, seamless, desiredTimeNanos, out);
+    if (ret == HWC2::Error::None) {
+        mActiveConfig.configId = mConnection->getActiveConfig();
+        mActiveConfig.refreshRate = mConnection->getRefreshRate();
+    }
+
+    return ret;
 }
 
 HWC2::Error Display::setClientTarget(buffer_handle_t target, int32_t acquire_fence,
@@ -473,6 +512,16 @@ HWC2::Error Display::presentDisplay(int32_t *retire_fence)
 
     if (mConnection.getDeviceHubReady() == false) {
         return HWC2::Error::None;
+    }
+
+    if (mExpectedPresentTimestamp > 0) {
+        nsecs_t current = systemTime(SYSTEM_TIME_MONOTONIC);
+        nsecs_t period = 1000 * 1000 * 1000 / mActiveConfig.refreshRate;
+        if (current + period / 2 < mExpectedPresentTimestamp) {
+            std::this_thread::sleep_for(
+                    std::chrono::nanoseconds(mExpectedPresentTimestamp - current - period / 2));
+        }
+        mExpectedPresentTimestamp = 0;
     }
 
     commitFrame();
@@ -626,6 +675,9 @@ void Display::initDisplayConfig()
     mActiveConfig = defaultConfig;
     mViewport = Rect(mActiveConfig.width, mActiveConfig.height);
 
+    // retrieve legacy display configs, for VRR display.
+    mConnection->getLegacyDisplayConfigs(&mSupportedConfigs);
+
     if (primaryDisplay()) {
         char value[64] = {0};
         snprintf(value, sizeof(value), "%d", mActiveConfig.refreshRate);
@@ -702,6 +754,17 @@ HWC2::Error Display::getDisplayConfigurations(std::vector<DisplayConfig>* out)
     out->assign(mConfigs.begin(), mConfigs.end());
 
     return HWC2::Error::None;
+}
+
+int32_t Display::getVsyncPeriod()
+{
+    DisplayConfig config;
+    if (mConnection->getCurrentDisplayConfiguration(&config) == 0) {
+        return config.mVsyncPeriodNanos;
+    }
+
+    // default VsyncPeriod in nanoseconds
+    return 1000 * 1000 * 1000 / 60;
 }
 
 } // namespace sunxi

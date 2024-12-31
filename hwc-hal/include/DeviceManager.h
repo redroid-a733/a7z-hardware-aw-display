@@ -19,11 +19,12 @@
 
 #include <atomic>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
+#include <queue>
 #include <shared_mutex>
 #include <thread>
-#include <queue>
 #include <unordered_map>
 #include <vector>
 
@@ -31,6 +32,8 @@
 #include "DeviceConnection.h"
 
 namespace sunxi {
+
+class DeviceManager;
 
 class IDeviceFactory {
 public:
@@ -53,11 +56,13 @@ public:
     virtual std::shared_ptr<DeviceBase> getPrimaryDevice() = 0;
     virtual int32_t getHwIdx(int32_t logicId) = 0;
     virtual int32_t publicVendorService() = 0;
+    virtual void setDeviceManager(DeviceManager* devmgr) = 0;
     virtual void dump(std::string& out) = 0;
 };
 
 using ConnectedInfo = IDeviceFactory::ConnectedInfo;
 using HotplugCallback = std::function<void(int32_t, bool)>;
+using ThreadTask_t = std::packaged_task<int()>;
 
 class DeviceManager: public IDeviceFactory::DeviceChangedListener {
 public:
@@ -75,11 +80,18 @@ public:
     void registerHotplugCallback(HotplugCallback cb);
 
     bool onPerValidateDisplay(int32_t id);
+    int plugoutDisplay(int32_t display);
+
+    void deviceChangedEventProcess(std::vector<ConnectedInfo>& cinfo);
+
+    /*
+     * post task to run in DisplayManager::mEventThread.
+     */
+    void postTask(ThreadTask_t task);
 
     class EventQueue;
 
 private:
-    void deviceChangedEventProcess(std::vector<ConnectedInfo>& cinfo);
     void populateDeviceHub(std::unique_lock<std::mutex>& lock, std::vector<ConnectedInfo>& cinfo);
     void threadLoop();
 

@@ -5,6 +5,7 @@ cc_library_static {
         "service.cpp",
         "drmdisplayconfig.cpp",
         "drmutils.cpp",
+        "gamma.cpp"
     ],
     shared_libs: [
         "libbase",
@@ -38,4 +39,54 @@ cc_library_static {
 
     local_include_dirs:  ["include"],
     export_include_dirs: ["include"],
+}
+
+cc_library_static {
+    name: "vendor.display.config-V1-service",
+    vendor: true,
+    srcs: [
+        "aidl/displayconfig-service.cpp",
+        "aidl/displayconfig-aidl.cpp",
+        "aidl/misc.cpp",
+        "gamma.cpp",
+        "hdcp/HdcpManager.cpp"
+    ],
+    shared_libs: [
+        "libbase",
+        "libdrm",
+        "liblog",
+        "libutils",
+        "libui",
+        "libsync",
+        "libbinder_ndk",
+        "vendor.display.config-V1-ndk",
+    ],
+    static_libs: ["libaidlcommonsupport"],
+    include_dirs: [
+        "hardware/aw/display/include",
+        "hardware/aw/display/hwc-hal",
+        "hardware/aw/display/hwc-hal/include",
+        "hardware/libhardware/include",
+    ],
+
+    cflags: [
+        "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
+        "-Wno-unused-function",
+    ],
+
+    local_include_dirs:  ["aidl/include"],
+    export_include_dirs: ["aidl"],
+
+    defaults: [
+        "libhwc3_displayparam_defaults",
+    ],
+}
+
+cc_binary {
+    name: "displayconfig-aidl-vintf",
+    srcs: ["aidl/main.c"],
+    relative_install_path: "hw",
+    proprietary: true,
+    vintf_fragments: ["aidl/displayconfig-V1.xml"],
 }

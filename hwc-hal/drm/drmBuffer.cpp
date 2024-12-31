@@ -19,6 +19,7 @@
 #include <drm_fourcc.h>
 #include <ui/GraphicBufferMapper.h>
 
+#include "CompressBuffer.h"
 #include "Debug.h"
 #include "drmBuffer.h"
 #include "drmHelper.h"
@@ -91,6 +92,15 @@ int DrmBuffer::init(uint32_t primeHandle, const private_handle_t* phandle)
             mPlaneHandles[1] = primeHandle;
             mPlanePitches[1] = getPlanePitches(phandle, 1);
             mPlaneOffsets[1] = getPlaneOffsets(phandle, 1);
+
+            if (DRM_BIT_MASK_EQ(mModifiers[0], DRM_FORMAT_MOD_ARM_AFBC(0))) {
+                // patch the pitch to make drm/kms verify pass
+                mPlanePitches[0] = mWidth;
+                mPlanePitches[1] = mWidth;
+                mPlaneOffsets[0] = 0;
+                mPlaneOffsets[1] = mPlaneOffsets[0] + mPlanePitches[0] * mHeight;
+                mModifiers[1] = mModifiers[0];
+            }
             break;
         default:
             break;
@@ -182,7 +192,18 @@ int DrmBuffer::setupModifier(const private_handle_t* phandle)
     }
 
     mModifiers[0] = modifier;
+
+    if (isAfbcBuffer(handle) && !hasAfbcModifier()) {
+        DLOGE("buffer_handle_t has SUNXI_METADATA_FLAG_AFBC_HEADER flag but without AFBC modifier !");
+        DLOGE("please check gralloc impl !");
+    }
+
     return 0;
+}
+
+bool DrmBuffer::hasAfbcModifier() const
+{
+    return DRM_BIT_MASK_EQ(mModifiers[0], DRM_FORMAT_MOD_ARM_AFBC(0));
 }
 
 DrmBufferHelper::DrmBufferHelper()

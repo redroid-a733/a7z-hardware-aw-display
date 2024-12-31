@@ -44,10 +44,16 @@ std::unique_ptr<DrmPlane> DrmPlane::create(::android::base::borrowed_fd drmFd, u
         {"alpha",       &plane->mAlpha     },
         {"IN_FORMATS",  &plane->mInFormats },
         {"pixel blend mode", &plane->mBlendMode},
+        {"rotation",    &plane->mRotation  },
 
         // vendor properties
         {"COLOR",       &plane->mSolidColor},
         {"FRONTEND_DATA",&plane->mFrontendData},
+
+        {"COLOR_SPACE",  &plane->mColorSpace},
+        {"COLOR_RANGE",  &plane->mColorRange},
+        {"EOTF",         &plane->mEotf},
+        {"compressed_image_crop", &plane->mCompressedImageCrop},
     };
 
     PropertyCallback callback = [&](const char* name, uint64_t value) {
@@ -115,6 +121,8 @@ void DrmPlane::initFeature()
     for (const auto& modifier : mModifiers) {
         if (DRM_BIT_MASK_EQ(modifier, DRM_FORMAT_MOD_ARM_AFBC(0))) {
             mFeature.mask |= ePlaneFeatureAFBD;
+            if (mRotation.isValid())
+                mFeature.mask |= ePlaneFeatureAFBD_ROT;
         }
         if (DRM_BIT_MASK_EQ(modifier, DRM_FORMAT_MOD_PVR_FBCDC(0))) {
             mFeature.mask |= ePlaneFeatureTFBD;

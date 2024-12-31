@@ -101,7 +101,7 @@ int Disp2Device::getDisplayConfigurations(std::vector<DisplayConfig>* out)
     config.mHeight = mDefaultConfig.height;
     config.mDpiX = mDefaultConfig.dpix / 1000.0f;
     config.mDpiY = mDefaultConfig.dpiy / 1000.0f;
-    config.mVsyncPeriodNanos = 1000000000ULL / mDefaultConfig.refreshRate;
+    config.mVsyncPeriodNanos = mDefaultConfig.vsyncPeriodNanos;
     config.mConfigGroup = 0;
     out->emplace_back(config);
 
@@ -110,10 +110,37 @@ int Disp2Device::getDisplayConfigurations(std::vector<DisplayConfig>* out)
     return 0;
 }
 
+int Disp2Device::getLegacyDisplayConfigs(std::vector<Config>* out)
+{
+    if (out == nullptr)
+        return -EINVAL;
+
+    out->clear();
+
+    return 0;
+}
+
+int Disp2Device::getCurrentDisplayConfiguration(DisplayConfig* out)
+{
+    out->mId = mDefaultConfig.configId;
+    out->mWidth = mDefaultConfig.width;
+    out->mHeight = mDefaultConfig.height;
+    out->mDpiX = mDefaultConfig.dpix / 1000.0f;
+    out->mDpiY = mDefaultConfig.dpiy / 1000.0f;
+    out->mVsyncPeriodNanos = mDefaultConfig.vsyncPeriodNanos;
+    out->mConfigGroup = 0;
+    return 0;
+}
+
 int Disp2Device::getRefreshRate()
 {
     std::lock_guard<std::mutex> lock(mMutex);
     return mCurrentState.refreshRate;
+}
+
+int Disp2Device::getActiveConfig()
+{
+    return mDefaultConfig.configId;
 }
 
 void Disp2Device::latchOutputState()
@@ -311,6 +338,10 @@ void Disp2Device::setForceClientCompositionOnFreezed(bool enable)
 
 void Disp2Device::setCompositionStrategy(int strategy) {
     mCompositor->setCompositionStrategy(strategy);
+}
+
+void Disp2Device::setPostprocess(int enable) {
+    mCompositor->setPostprocess(enable);
 }
 
 int Disp2Device::freezeOuput(bool freeze)

@@ -50,6 +50,7 @@ public:
     virtual int switchDevice(const DeviceTable& tables) = 0;
     virtual int blank(int display, int enable) = 0;
     virtual int setOutputMode(int display, int type, int mode) = 0;
+    virtual int setOutputInfo(int display, int xres, int yres, int refreshRate) = 0;
 
     virtual int setMargin(int display, int l, int r, int t, int b) = 0;
     virtual int setVideoRatio(int display, int ratio) = 0;
@@ -62,6 +63,7 @@ public:
     virtual int setEinkMode(int mode) { return mode; };
     virtual int forceEinkRefresh(bool rightNow) { return rightNow; };
     virtual int setEinkUpdateArea(int left, int top, int right, int bottom) { return (left + top + right + bottom); };
+    virtual int setPostprocess(int display, int enable);
 
     virtual void setDebugTag(int tag) = 0;
     virtual SNRApi* getSNRInterface() = 0;

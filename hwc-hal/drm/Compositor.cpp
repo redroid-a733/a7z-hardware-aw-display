@@ -48,20 +48,131 @@ namespace sunxi {
 
 class LayerDetector : public DisplayConstraint::IHWLayerDetector {
 public:
-    LayerDetector(ScreenTransform& transform, RotatorManager* rotator)
-        : mTransform(transform), mRotator(rotator)
+    LayerDetector(ScreenTransform& transform, RotatorManager* rotator, int maxfps)
+        : mTransform(transform), mRotator(rotator), mMaxfps(maxfps)
     { }
     int capable(const std::shared_ptr<Layer>& layer);
 
 private:
+    bool afbcBufferScaleCheck(int defreq, const ScreenTransform& transform,
+                              const hwc_rect_t& crop, const hwc_rect_t& frame);
     const ScreenTransform& mTransform;
     RotatorManager* mRotator;
+    int mMaxfps;
 };
+
+/*
+ * check if de can handle ui scale.
+ *
+ * input params:
+ * ovlw, ovlh : source size
+ * outw, outh : frame size
+ * lcdw, lcdh : screen size
+ * lcd_fps : frame rate in Hz
+ * de_freq : de clock freqence in Hz
+ *
+ * return:
+ * 1 -- can use de scale
+ * 0 -- can NOT use de scale
+ */
+#define max(a,b) ((a) > (b) ? (a) : (b))
+#define min(a,b) ((a) < (b) ? (a) : (b))
+static int de_scale_capability_detect(
+        unsigned int ovlw, unsigned int ovlh,
+        unsigned int outw, unsigned int outh,
+        unsigned long long lcdw,
+        unsigned long long lcdh,
+        unsigned long long lcd_fps,
+        unsigned long long de_freq)
+{
+    unsigned long long de_freq_req;
+    unsigned long long lcd_freq;
+    unsigned long long layer_cycle_num;
+    unsigned int dram_efficience = 95;
+
+    /*
+     *  ovlh > outh : vertical scale down
+     *  ovlh < outh : vertical scale up
+     */
+    if (ovlh > outh)
+        layer_cycle_num = max(ovlw, outw) + max((ovlh - outh) * ovlw / outh, lcdw - outw);
+    else
+        layer_cycle_num = max(ovlw, outw) + (lcdw - outw);
+
+    lcd_freq = (lcdh) * (lcdw) * (lcd_fps) * 10 / 9;
+    de_freq_req = lcd_freq * layer_cycle_num * 100 / dram_efficience;
+    de_freq_req = de_freq_req / lcdw;
+
+    DLOGI_IF(kTagScaler, "de_freq_req %d lcd_fps %d lcd_freq %d layer_cycle_num %d", de_freq_req, lcd_fps, lcd_freq, layer_cycle_num);
+
+    if (de_freq > de_freq_req)
+        return 1;
+    else
+        return 0;
+}
+
+bool LayerDetector::afbcBufferScaleCheck(int defreq, const ScreenTransform& transform,
+                                         const hwc_rect_t& crop, const hwc_rect_t& frame)
+{
+    Rect sourceCrop(crop);
+    Rect displayFrame(frame);
+    const Rect& screenBounds = transform.getScreenSize();
+    const Rect& framebufferBounds = transform.getFramebufferSize();
+    float uiScaleX = ((float)screenBounds.width() ) / ((float)framebufferBounds.width() );
+    float uiScaleY = ((float)screenBounds.height()) / ((float)framebufferBounds.height());
+    float outputScaleX, outputScaleY;
+    transform.getScale(&outputScaleX, &outputScaleY);
+
+    int src_w = sourceCrop.width();
+    int src_h = sourceCrop.height();
+    int out_w = displayFrame.width();
+    int out_h = displayFrame.height();
+
+    out_w = out_w * uiScaleX * outputScaleX;
+    out_h = out_h * uiScaleY * outputScaleY;
+
+    out_w = out_w == 0 ? 1 : out_w;
+    out_h = out_h == 0 ? 1 : out_h;
+
+/* FIXME */
+#if defined(_board_saturn_)
+    const int kLinebufferLimit = 2048;
+    if (src_w > kLinebufferLimit)
+        return false;
+#endif
+
+    DLOGI_IF(kTagScaler, "src %d %d out %d %d lcd %d %d defreq %d uiScale %f %f outputScale %f %f",
+             src_w, src_h, out_w, out_h, screenBounds.width(), screenBounds.height(), defreq, uiScaleX, uiScaleY, outputScaleX, outputScaleY);
+    return de_scale_capability_detect(src_w, src_h, out_w, out_h,
+            screenBounds.width(), screenBounds.height(), mMaxfps, defreq);
+}
+
 
 int LayerDetector::capable(const std::shared_ptr<Layer>& layer)
 {
-    if (!layer || !layer->bufferHandle()) {
-        DLOGW("nullptr layer or nullptr buffer");
+    if (!layer) {
+        DLOGW("nullptr layer");
+        return eNullBufferHandle;
+    }
+
+    hwc_rect_t dispFrame = layer->displayFrame();
+    ::Rect Frame{dispFrame};
+    if (Frame.width() < 8 || Frame.height() < 8) {
+        return eScaleError;
+    }
+
+    // SoildLayer corp is 0, return
+    if (isSoildLayer(layer))
+        return 0;
+
+    hwc_rect_t sourceCrop = layer->sourceCrop();
+    ::Rect crop{sourceCrop};
+    if (crop.width() < 16 || crop.height() < 16) {
+        return eScaleError;
+    }
+
+    if (!layer->bufferHandle()) {
+        DLOGW("nullptr buffer");
         return eNullBufferHandle;
     }
 
@@ -70,6 +181,13 @@ int LayerDetector::capable(const std::shared_ptr<Layer>& layer)
         return eNotSupportFormat;
 
     if (layer->featureMask() & ePlaneFeatureAFBD || layer->featureMask() & ePlaneFeatureTFBD) {
+        // TODO: support acquisition DE frequency.
+        bool supported = afbcBufferScaleCheck(450000000,
+                mTransform, layer->sourceCrop(), layer->displayFrame());
+        if (!supported) {
+            return eScaleError;
+        }
+
         if (isPremultLayer(layer) && layer->alpha() < 1.0f) {
             /*
              * DE blender supported 2 modes: premult alpha mode(1) and non premult alpha mode(0)
@@ -93,12 +211,6 @@ int LayerDetector::capable(const std::shared_ptr<Layer>& layer)
         }
     }
 
-    hwc_rect_t sourceCrop = layer->sourceCrop();
-    ::Rect crop{sourceCrop};
-    if (crop.width() < 16 || crop.height() < 16) {
-        return eScaleError;
-    }
-
     if (layer->transform() != HWC2::Transform::None) {
         if (mRotator == nullptr || (mRotator->tryUsingHardwareRotator(layer) != 0))
             return eTransformError;
@@ -118,9 +230,10 @@ Compositor::Compositor(DrmPipeline& pipeline)
 {
     mLayerPlanner.setStrategy(eHardwareFirst);
     mFrameRateAuditor.setOutputFreezedHandler(this);
+    mMaxDevicefps = getConnectorModeMaxfps(pipeline);
 
     mRotator = std::make_unique<RotatorManager>();
-    mLayerDetector = std::make_unique<LayerDetector>(mTransform, mRotator.get());
+    mLayerDetector = std::make_unique<LayerDetector>(mTransform, mRotator.get(), mMaxDevicefps);
     mDePerf = std::make_unique<DePerf>();
 
     mCompressType = property_get_int32("persist.vendor.ui_compress", 0);
@@ -149,6 +262,19 @@ void Compositor::setContentMargin(int l, int r, int t, int b)
     mTransform.setContentScale(x, y);
 }
 
+int Compositor::getConnectorModeMaxfps(DrmPipeline& pipeline)
+{
+    const DrmConnector* connector = pipeline.connector();
+    std::vector<DrmMode> modes = connector->getSupportedModes();
+    int maxfps = 0;
+
+    std::for_each(modes.begin(), modes.end(), [&](const DrmMode& m) {
+        maxfps = maxfps > m.getModeInfo().vrefresh ? maxfps : m.getModeInfo().vrefresh;
+    });
+
+    return maxfps <= 0 ? 60 : maxfps;
+}
+
 std::shared_ptr<DisplayConstraint> Compositor::createPlanConstraint(const DrmPipeline::Info& info)
 {
     DTRACE_FUNC();
@@ -162,6 +288,7 @@ std::shared_ptr<DisplayConstraint> Compositor::createPlanConstraint(const DrmPip
     c->MaxBandwidth          = DramDfsService::getInstance().getDeAvailableBandwidth(true);
     c->MaxSlotPerChannel     = info.MaxSlotPerChannel;
     c->FramebufferCompress   = mCompressType ? (mCompressType == 1 ? ePlaneFeatureAFBD : ePlaneFeatureTFBD) : 0;
+    c->SharedScaler          = info.shareScaler;
 
     // TODO: get hardware info from drm plane
     std::for_each(info.planeFeatures.cbegin(), info.planeFeatures.cend(),
@@ -326,7 +453,7 @@ void Compositor::planning(CompositionContext* ctx, std::vector<LayerData>& compo
 
     // do video PostProcess before post rotate task,
     // we will handle buffer transform with ppBuffer but not the raw buffer.
-    const Layer* pplayer = postprocess(composition);
+    const Layer* pplayer = postprocess(ctx, composition);
 
     // post rotate task after validate finished
     if (mRotator != nullptr) {
@@ -342,13 +469,15 @@ void Compositor::planning(CompositionContext* ctx, std::vector<LayerData>& compo
     for (auto& layerData : composition) {
         for (const auto& image : layerData.images) {
             if (image->layer.get() != pplayer &&
-                    image->layer->transform() != HWC2::Transform::None) {
+                    image->layer->transform() != HWC2::Transform::None &&
+                    !(image->layer->featureMask() & ePlaneFeatureAFBD_ROT)) {
                 RotatedBuffer buf;
                 int fence = -1;
-                mRotator->getRotatedBuffer(image->layer, &buf.buffer, &fence);
-                buf.fence = android::base::unique_fd(fence);
-                computeRotatedBufferCrop(image->layer.get(), buf.buffer, buf.crop);
-                image->rotBuffer = std::move(buf);
+                if (mRotator->getRotatedBuffer(image->layer, &buf.buffer, &fence) == 0) {
+                    buf.fence = android::base::unique_fd(fence);
+                    computeRotatedBufferCrop(image->layer.get(), buf.buffer, buf.crop);
+                    image->rotBuffer = std::move(buf);
+                }
             }
         }
     }
@@ -369,7 +498,7 @@ static void initShadowLayerFromPostprocessBuffer(const std::shared_ptr<Layer>& s
     shadow->setLayerSurfaceDamage(damage);
 }
 
-const Layer* Compositor::postprocess(std::vector<LayerData>& composition)
+const Layer* Compositor::postprocess(CompositionContext* ctx, std::vector<LayerData>& composition)
 {
     static bool sPostprocessState = false;
 
@@ -381,7 +510,7 @@ const Layer* Compositor::postprocess(std::vector<LayerData>& composition)
         if (layerData.images.size() == 1 && isYuvFormat(layerData.images[0]->layer) &&
                 !isCompressedLayer(layerData.images[0]->layer)) {
             const std::shared_ptr<Layer>& pplayer = layerData.images[0]->layer;
-            if (mPostProcess->tryPostProcess(pplayer) != 0)
+            if (mPostProcess->tryPostProcess(pplayer, ctx->Viewport) != 0)
                 continue;
 
             PostProcess::Output output;
@@ -693,7 +822,8 @@ StrategyType Compositor::pickCompositionStrategy(bool videopresent) const
     if (mUserSpecifiedStrategy)
         return mUserSpecifiedStrategy.value();
 
-    if (mCommitIdle && !videopresent && mFrameRateAuditor.isNeedGPUComposiLastFrame()) {
+    if (mCommitIdle && !videopresent
+        && mFrameRateAuditor.isNeedGPUComposiLastFrame()) {
         return eGPUOnly;
     }
     return eHardwareFirst;

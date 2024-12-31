@@ -47,7 +47,7 @@ public:
     int init(const char* module);
     int waitVBlank(drmVBlank* vblank);
     std::vector<DrmPipeline::Info> getAvailablePipelines() const;
-    std::vector<DrmPipeline*> getPipelines() const;
+    std::vector<std::shared_ptr<DrmPipeline>> getPipelines() const;
     DrmPipeline* getDisplayPipelineByCrtcId(uint32_t crtcId);
     DrmWriteback* getWriteback() { return mWriteback.get(); }
 
@@ -63,6 +63,19 @@ public:
     /* export the dri file handle to other drm compoment */
     ::android::base::borrowed_fd fd() { return ::android::base::borrowed_fd(mFd); }
 
+    using ConnectorVisitor = std::function<void(DrmConnector*)>;
+    void traverseConnectors(const ConnectorVisitor& vistor);
+
+    /* update pipeline mapping after hotplug */
+    struct PipelineMapping {
+        int displayId;
+        DrmCrtc* crtc;
+        DrmConnector* connector;
+    };
+    int remapPipelines(std::vector<PipelineMapping>& mapping);
+
+    std::shared_ptr<DrmPipeline> getOrCreatePipeline(DrmCrtc* crtc, DrmConnector* connector);
+
     void dump(std::string& out);
 
 private:
@@ -72,14 +85,17 @@ private:
     void addCachedElement(GemHandle key, std::shared_ptr<DrmBuffer>& value);
     std::shared_ptr<DrmBuffer> getCachedElement(GemHandle key);
     void cleanupEmptyCachedElements();
-    std::unique_ptr<DrmConnector> pickBestConnector(
+    DrmConnector* pickBestConnector(
             const DrmCrtc* crtc, std::vector<std::unique_ptr<DrmConnector>>& connectors);
 
     android::base::unique_fd mFd;
+
+    std::vector<std::unique_ptr<DrmCrtc>> mCrtcs;
+    std::vector<std::unique_ptr<DrmConnector>> mConnectors;
     /*
      * CRTC id to DrmPipeline maps
      */
-    std::unordered_map<uint32_t, std::unique_ptr<DrmPipeline>> mPipelines;
+    std::unordered_map<uint32_t, std::shared_ptr<DrmPipeline>> mPipelines;
     std::unique_ptr<DrmWriteback> mWriteback;
 
     /*

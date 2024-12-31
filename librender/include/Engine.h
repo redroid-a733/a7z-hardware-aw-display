@@ -27,17 +27,17 @@ class EGLNativeBuffer;
 class Engine {
 public:
     Engine();
-   ~Engine();
+    virtual ~Engine();
 
     int initialize();
     int makeCurrent(bool useProtectedContext);
     int destroy();
 
     void setViewport(int x, int y, int w, int h);
-    int blit();
+    virtual int blit();
     int swapBuffer();
 
-    int loadProgram(const char *vertex, const char *fragment);
+    virtual int loadProgram(const char *vertex, const char *fragment);
     void deleteProgram();
     void dumpShaderLog(const char* tag, GLuint shader);
     bool checkShaderLinkStatus(GLuint program);
@@ -48,7 +48,7 @@ public:
     int bindFramebuffer(EGLNativeBuffer* buffer);
     void unbindFramebuffer();
 
-private:
+protected:
     EGLContext createEglContext(EGLDisplay display, EGLConfig config,
             EGLContext shareContext, bool protect);
     EGLSurface createDummyEglPbufferSurface(EGLDisplay display, EGLConfig config, bool protect);

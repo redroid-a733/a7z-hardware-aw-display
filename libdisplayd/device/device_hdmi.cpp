@@ -396,6 +396,7 @@ __verify_device_config:
     disp_device_config config;
     userSetting2Config(&config);
     mEdidStrategy.checkAndCorrectDeviceConfig(&config);
+    hwcBlank(1);
     int ret = setDeviceConfig(&config);
     if ( ret != 0) {
         dd_error("setDeviceConfig error(%d), driver not ready yet!", ret);
@@ -404,6 +405,8 @@ __verify_device_config:
             goto __verify_device_config;
         }
     }
+    setClientDisplayMode(config.mode);
+    hwcBlank(0);
 
     dumpDeviceConfig("Device config", &config);
     /* actuallly we donnot want 3d mode be save */
@@ -474,6 +477,7 @@ int HdmiDevice::performDefaultConfig(int enable)
     if (dirty) {
         hwcBlank(1);
         setDeviceConfig(&newconfig);
+        setClientDisplayMode(newconfig.mode);
         hwcBlank(0);
     }
     dd_info("performDefaultConfig dirty=%d", dirty);

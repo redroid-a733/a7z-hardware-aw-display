@@ -31,6 +31,8 @@ enum DebugTag {
     kTagPerf,         // Debug log is tagged for perf debug.
     kTagDRMKMS,       // Debug log is tagged for DRM/KMS atomic commit log.
     kTagPostProcess,  // Debug log is tagged for video layer postprocess debug.
+    kTagEnhance,      // Debug log is tagged for color enhance.
+    kTagVRR,          // Debug log is tagged for Variable Refresh Rate.
 };
 
 #define DLOG(method, format, ...) \

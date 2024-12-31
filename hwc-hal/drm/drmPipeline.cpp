@@ -25,29 +25,73 @@
 #include "Layer.h"
 #include "Rect.h"
 #include "sunxi_drm.h"
+#include "sunxi_drm_defs.h"
+#include "utils.h"
 
 #include "drmBuffer.h"
 #include "drmClient.h"
 #include "drmHelper.h"
 #include "drmPipeline.h"
 #include "syncfence.h"
+#ifdef HWC_DISPPARAM_SUPPORTED
+#include "displayParameter.h"
+#endif
 
 using android::base::StringPrintf;
 
 namespace sunxi {
 
-std::unique_ptr<DrmPipeline> DrmPipeline::create(DrmClient& client, uint32_t id,
-        std::unique_ptr<DrmCrtc> crtc, std::unique_ptr<DrmConnector> connector,
-        std::vector<std::unique_ptr<DrmPlane>>& planes)
+std::shared_ptr<DrmPipeline> DrmPipeline::create(
+        DrmClient& client, uint32_t id, DrmCrtc* crtc, DrmConnector* connector)
 {
-    DLOGI("create DrmPipeline id=%d plane count %d", id, planes.size());
-    return std::unique_ptr<DrmPipeline>(
-        new DrmPipeline(client, id, std::move(crtc), std::move(connector), planes));
+    DLOGI("create DrmPipeline id=%d plane count %zu", id, crtc->mPlanes.size());
+    return std::shared_ptr<DrmPipeline>(new DrmPipeline(client, id, crtc, connector));
+}
+
+DrmPipeline::~DrmPipeline()
+{
+    if (!mCrtc->busy()) mCrtc->detach();
+    if (!mConnector->busy()) mConnector->detach();
 }
 
 int DrmPipeline::initBootstrpMode(const DrmMode* mode)
 {
     std::lock_guard<std::mutex> lock(mConnectorLock);
+
+    /* 1.drmDeviceFactory mode / crtc->defaultMode (uboot mode) */
+    mode = mode ? mode : mCrtc->getDefaultMode();
+
+#ifdef HWC_DISPPARAM_SUPPORTED
+    sunxi::ConnectorParameter connector;
+    int ret = sunxi::displayParameter::getMutableInstance().readConnectorParameter(
+            mConnector->type(), mConnector->getId(), &connector);
+
+    /* 2.no uboot mode + read param success + not internal device: use save mode. */
+    if (!mode && !ret && !mConnector->internal()) {
+        auto modes = mConnector->getSupportedModes();
+
+        auto it = std::find_if(modes.begin(), modes.end(),
+                [&](DrmMode& m) { return m.equal(connector.info); });
+
+        if (it != modes.end())
+            /* read from param, no need to update again. */
+            return mConnector->initBootstrpMode(&(*it));
+    }
+
+    /* 3.use default mode. */
+    if (!mode)
+        mode = mConnector->getDefaultMode();
+
+    if (mode) {
+        connector.info = mode->getModeInfo();
+
+        ret = sunxi::displayParameter::getMutableInstance().writeConnectorParameter(
+                mConnector->type(), mConnector->getId(), connector);
+        if (ret)
+            DLOGE("writeConnectorParameter error!");
+    }
+#endif
+
     return mConnector->initBootstrpMode(mode);
 }
 
@@ -58,10 +102,11 @@ DrmPipeline::Info DrmPipeline::getPipelineInfo() const
     int gammaLutSize = 0;
 
     // correct all the plane feature
-    std::for_each(mPlanes.cbegin(), mPlanes.cend(), [&](const std::unique_ptr<DrmPlane>& plane) {
-        planeFeatures.push_back(plane->feature());
-        maxSlot = std::min(maxSlot, plane->getOverlayCount() + 1);
-    });
+    std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
+            [&](const std::unique_ptr<DrmPlane>& plane) {
+                planeFeatures.push_back(plane->feature());
+                maxSlot = std::min(maxSlot, plane->getOverlayCount() + 1);
+            });
 
     // sunxi display hw have two version gamma lut: 8bit or 10bit
     gammaLutSize = mCrtc->getGammaLutSizeProperty().getValue();
@@ -74,14 +119,18 @@ DrmPipeline::Info DrmPipeline::getPipelineInfo() const
     Info info = {
         mCrtc->getId(),
         mConnector->mType,
+        mConnector->mId,
         mConnector->mStatus,
         mConnector->priority(),
         mConnector->getActiveModeId(),
         mConnector->width(),
         mConnector->height(),
+        mConnector->mPhysicalWidth,
+        mConnector->mPhysicalHeight,
         mConnector->getRefreshRate(),
         maxSlot,
         gammaLutSize,
+        mCrtc->shareScaler(),
         std::move(planeFeatures)
     };
 
@@ -124,6 +173,20 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
             return -EINVAL;
         }
         request->enableSyncMode();
+
+        if (!pipelineState) {
+            if (mDrmClient.commit(request.get()) != 0) {
+                DLOGE("CRTC.%3d failed to atomic commit pipeline !", mCrtc->getId());
+                mCommitErrorCount++;
+                DTRACE_INT(mDebugTag.c_str(), mCommitErrorCount & 0x1);
+                return -EINVAL;
+            }
+
+            if (resetPipeline(request.get()) != true) {
+                DLOGE("failed to reset pipeline.");
+                return -EINVAL;
+            }
+        }
     } else {
         request->set(mCrtc->getId(), mCrtc->getOutFenceProperty(), addressToUint(&fenceFd));
 
@@ -135,8 +198,8 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
         }
 
         // disable unuse planes
-        std::for_each(
-                mPlanes.cbegin(), mPlanes.cend(), [&](const std::unique_ptr<DrmPlane>& plane) {
+        std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
+                [&](const std::unique_ptr<DrmPlane>& plane) {
                     if (usedPlaneIds.count(plane->getId()) == 0) {
                         request->set(plane->getId(), plane->getCrtcProperty(), 0);
                         request->set(plane->getId(), plane->getFbProperty(), 0);
@@ -146,8 +209,11 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
 
         // other configs for crtc or connector
         setupMode(request.get(), args.metadata);
+        setupPixelFormat(request.get(), args.metadata);
+        setupDynamicRange(request.get(), args.metadata);
         setupColorEnhance(request.get(), args.metadata);
         setupEnhanceDemo(request.get(), args.metadata);
+        setupSmartBacklight(request.get(), args.metadata);
         setupGammaLut(request.get(), args.metadata);
         setupWriteback(request.get(), args.metadata);
         setupColorMatrix(request.get(), args.metadata);
@@ -190,6 +256,22 @@ static uint64_t getBlendEnumValue(HWC2::BlendMode mode, const DrmProp& prop)
         DLOGE("DrmProp::getEnumValue() failed !");
 
     return blend;
+}
+
+static uint64_t drm_mode_rotate(HWC2::Transform transform)
+{
+    /* Note: android rotate in clock-wise,
+     *       but drm framework specified amount in degrees in counter clockwise direction.
+     */
+    switch (transform) {
+        case HWC2::Transform::None:      return DRM_MODE_ROTATE_0;
+        case HWC2::Transform::Rotate90:  return DRM_MODE_ROTATE_270;
+        case HWC2::Transform::Rotate180: return DRM_MODE_ROTATE_180;
+        case HWC2::Transform::Rotate270: return DRM_MODE_ROTATE_90;
+        default:
+            DLOGW("unknow transform: %s", to_string(transform).c_str());
+            return DRM_MODE_ROTATE_0;
+    }
 }
 
 int DrmPipeline::createFrameBuffer(OutputImage* image, Metadata* metadata)
@@ -272,12 +354,10 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
     }
 
     // find the target plane
-    auto planeIt = std::find_if(mPlanes.begin(), mPlanes.end(),
-                                [&](const std::unique_ptr<DrmPlane>& plane) {
-                                    return plane->getId() == in->planeId;
-                                });
+    auto planeIt = std::find_if(mCrtc->mPlanes.begin(), mCrtc->mPlanes.end(),
+            [&](const std::unique_ptr<DrmPlane>& plane) { return plane->getId() == in->planeId; });
 
-    if (planeIt == std::end(mPlanes)) {
+    if (planeIt == std::end(mCrtc->mPlanes)) {
         DLOGE("Cant find drm plane!, mId=%d", in->planeId);
         return false;
     }
@@ -300,8 +380,14 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
     displayFrame = mScreenTransform->transform(displayFrame);
     Rect crop(metadata[0].crop);
     uint16_t alpha = std::lround(image->layer->alpha() * UINT16_MAX);
-    HWC2::BlendMode blend =
-            isSoildLayer(image->layer) ? HWC2::BlendMode::Coverage : image->layer->blending();
+
+    HWC2::BlendMode blend;
+    if (isSoildLayer(image->layer))
+        blend = HWC2::BlendMode::Coverage;
+    else if (isNonPremultedFormat(image->layer))
+        blend = HWC2::BlendMode::None;
+    else
+        blend = image->layer->blending();
 
     bool okay = true;
     okay &= request->set(plane->getId(), plane->getCrtcProperty(), mCrtc->getId());
@@ -329,6 +415,21 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
     } else {
         okay &= request->set(plane->getId(), plane->getSolidColorProperty(), 0);
     }
+
+    if (plane->getRotationProperty().isValid()) {
+        HWC2::Transform rotation = (image->layer->featureMask() & ePlaneFeatureAFBD_ROT)
+                                           ? image->layer->transform()
+                                           : HWC2::Transform::None;
+        okay &= request->set(plane->getId(), plane->getRotationProperty(), drm_mode_rotate(rotation));
+    }
+
+    if (isYuvFormat(image->layer) && buffer->hasAfbcModifier()) {
+        auto [left, top] = getAfbcImageCrop(image->layer->bufferHandle());
+        okay &= request->set(plane->getId(), plane->getCompressedImageCropProperty(), (top << 16) | left);
+    }
+
+    /* colorspace, range, eotf */
+    setupDataspace(request, plane.get(), image->layer);
 
     /* handle vendor overlay layer */
     setupOverlayProperties(request, plane.get(), in, metadata);
@@ -385,6 +486,24 @@ bool DrmPipeline::setupOverlayProperties(
     return true;
 }
 
+bool DrmPipeline::setupDataspace(
+        DrmAtomicRequest* request, DrmPlane* plane, std::shared_ptr<Layer>& layer)
+{
+    bool okay = true;
+    unsigned int dataspace = layer->dataspace();
+    unsigned int standard = drmColorSpaceType(dataspace & HAL_DATASPACE_STANDARD_MASK);
+    unsigned int range = drmColorRangeType(dataspace & HAL_DATASPACE_RANGE_MASK);
+    unsigned int transfer = drmTransferType(dataspace & HAL_DATASPACE_TRANSFER_MASK);
+
+    if (plane->getColorSpaceProperty().isValid()) {
+        okay &= request->set(plane->getId(), plane->getColorSpaceProperty(), standard);
+        okay &= request->set(plane->getId(), plane->getColorRangeProperty(), range);
+        okay &= request->set(plane->getId(), plane->getEotfProperty(), transfer);
+    }
+
+    return okay;
+}
+
 bool DrmPipeline::setupColorEnhance(DrmAtomicRequest* request, PipelineMetadata& metadata)
 {
     bool okay = true;
@@ -393,7 +512,10 @@ bool DrmPipeline::setupColorEnhance(DrmAtomicRequest* request, PipelineMetadata&
         okay &= request->set(mCrtc->getId(), mCrtc->getBrightnessProperty(), metadata.enhance->brightness);
         okay &= request->set(mCrtc->getId(), mCrtc->getContrastProperty(), metadata.enhance->contrast);
         okay &= request->set(mCrtc->getId(), mCrtc->getSaturationProperty(), metadata.enhance->saturation);
-        okay &= request->set(mCrtc->getId(), mCrtc->getHueProperty(), metadata.enhance->hue);
+        /* different versions of ip have different default values(csc2-0, colorMatrix-50).
+         * the application does not use hue parameter, so it is not set here for the time being.
+         */
+        // okay &= request->set(mCrtc->getId(), mCrtc->getHueProperty(), metadata.enhance->hue);
     }
 
     return okay;
@@ -443,10 +565,54 @@ bool DrmPipeline::setupEnhanceDemo(DrmAtomicRequest* request, PipelineMetadata& 
 
         okay &= request->set(mCrtc->getId(), mCrtc->getBackendDataProperty(), backendBlob);
 
-        std::for_each(mPlanes.cbegin(), mPlanes.cend(), [&](const std::unique_ptr<DrmPlane>& plane) {
-                okay &= request->set(plane->getId(), plane->getFrontendDataProperty(), frontendBlob);
-            });
+        std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
+                [&](const std::unique_ptr<DrmPlane>& plane) {
+                    okay &= request->set(
+                            plane->getId(), plane->getFrontendDataProperty(), frontendBlob);
+                });
+    }
+    return okay;
+}
+
+bool DrmPipeline::setupSmartBacklight(DrmAtomicRequest* request, PipelineMetadata& metadata)
+{
+    bool okay = true, apply = false;
+    unsigned backendBlob = 0;
+    struct de_backend_data backend;
+    int w, h;
+
+    memset(&backend, 0, sizeof(backend));
+    if (metadata.smartbacklight) {
+        DLOGI("update smartbacklight en%d", *metadata.smartbacklight);
+        backend.smbl_para.enable = *metadata.smartbacklight;
+        backend.smbl_para.dirty |= PQ_ENABLE_DIRTY;
+        metadata.smartbacklight = std::nullopt;
+        apply = true;
+    }
+
+    if (metadata.smartbacklight_mode) {
+        DLOGI("update smartbacklight demo mode en%d", metadata.smartbacklight_mode->enable);
+        w = metadata.smartbacklight_mode->demo_vsplit ? 50 : 100;
+        h = metadata.smartbacklight_mode->demo_vsplit ? 100 : 50;
+        backend.smbl_para.demo_en = metadata.smartbacklight_mode->enable;
+        backend.smbl_para.demo_w = w;
+        backend.smbl_para.demo_h = h;
+        backend.smbl_para.dirty |= PQ_DEMO_DIRTY;
+        metadata.smartbacklight_mode = std::nullopt;
+        apply = true;
+    }
+
+    if (apply) {
+        int ret = drmModeCreatePropertyBlob(
+                mDrmClient.fd().get(), &backend, sizeof(backend), &backendBlob);
+        if (ret) {
+            DLOGW("drmModeCreatePropertyBlob error, smartbacklight update failed !");
+            return false;
         }
+
+        okay &= request->set(mCrtc->getId(), mCrtc->getBackendDataProperty(), backendBlob);
+    }
+
     return okay;
 }
 
@@ -478,20 +644,20 @@ bool DrmPipeline::setupColorMatrix(DrmAtomicRequest* request, PipelineMetadata& 
         unsigned blob = 0;
 
         /* 1. transpose
-         * 2. * 0x1000000000000 for driver
+         * 2. * (1 << 24) for driver
          */
-        kMatrix[0] = metadata.matrix->Matrix[0]   * 0x1000000000000;
-        kMatrix[1] = metadata.matrix->Matrix[4]   * 0x1000000000000;
-        kMatrix[2] = metadata.matrix->Matrix[8]   * 0x1000000000000;
-        kMatrix[3] = metadata.matrix->Matrix[12]  * 0x1000000000000;
-        kMatrix[4] = metadata.matrix->Matrix[1]   * 0x1000000000000;
-        kMatrix[5] = metadata.matrix->Matrix[5]   * 0x1000000000000;
-        kMatrix[6] = metadata.matrix->Matrix[9]   * 0x1000000000000;
-        kMatrix[7] = metadata.matrix->Matrix[13]  * 0x1000000000000;
-        kMatrix[8] = metadata.matrix->Matrix[2]   * 0x1000000000000;
-        kMatrix[9] = metadata.matrix->Matrix[6]   * 0x1000000000000;
-        kMatrix[10] = metadata.matrix->Matrix[10] * 0x1000000000000;
-        kMatrix[11] = metadata.matrix->Matrix[14] * 0x1000000000000;
+        kMatrix[0] = metadata.matrix->Matrix[0]   * (1 << 24);
+        kMatrix[1] = metadata.matrix->Matrix[4]   * (1 << 24);
+        kMatrix[2] = metadata.matrix->Matrix[8]   * (1 << 24);
+        kMatrix[3] = metadata.matrix->Matrix[12]  * (1 << 24);
+        kMatrix[4] = metadata.matrix->Matrix[1]   * (1 << 24);
+        kMatrix[5] = metadata.matrix->Matrix[5]   * (1 << 24);
+        kMatrix[6] = metadata.matrix->Matrix[9]   * (1 << 24);
+        kMatrix[7] = metadata.matrix->Matrix[13]  * (1 << 24);
+        kMatrix[8] = metadata.matrix->Matrix[2]   * (1 << 24);
+        kMatrix[9] = metadata.matrix->Matrix[6]   * (1 << 24);
+        kMatrix[10] = metadata.matrix->Matrix[10] * (1 << 24);
+        kMatrix[11] = metadata.matrix->Matrix[14] * (1 << 24);
 
         drmModeCreatePropertyBlob(mDrmClient.fd().get(), &kMatrix[0],
                 sizeof(kMatrix), &blob);
@@ -515,6 +681,11 @@ bool DrmPipeline::setupWriteback(DrmAtomicRequest* request, PipelineMetadata& me
         request->set(wbreq->wbcon->getId(), wbreq->wbcon->getCrtcProperty(), mCrtc->getId());
         request->set(wbreq->wbcon->getId(), *wbreq->fb_prop, *wbreq->outbuf->mDrmFramebuffer);
         request->set(wbreq->wbcon->getId(), *wbreq->fence_prop, addressToUint(&wbreq->fence));
+    } else if (mDrmClient.getWriteback()) {
+        auto wbreq = mDrmClient.getWriteback()->disable();
+        request->set(wbreq->wbcon->getId(), wbreq->wbcon->getCrtcProperty(), 0);
+        request->set(wbreq->wbcon->getId(), *wbreq->fb_prop, 0);
+        request->set(wbreq->wbcon->getId(), *wbreq->fence_prop, 0);
     }
     return okay;
 }
@@ -537,10 +708,18 @@ bool DrmPipeline::setupPipeline(DrmAtomicRequest* request, int active)
     okay &= request->set(mCrtc->getId(), mCrtc->getActiveProperty(), active);
     if (active) {
         okay &= request->set(mConnector->getId(), mConnector->getCrtcProperty(), mCrtc->getId());
-        okay &= request->set(mCrtc->getId(), mCrtc->getModeProperty(),
-                             mConnector->getDefaultMode()->getBlobId());
+        okay &= request->set(
+                mCrtc->getId(), mCrtc->getModeProperty(), mConnector->getActiveModeId());
     }
 
+    return okay;
+}
+
+bool DrmPipeline::resetPipeline(DrmAtomicRequest* request)
+{
+    bool okay = true;
+    okay &= request->set(mConnector->getId(), mConnector->getCrtcProperty(), 0);
+    okay &= request->set(mCrtc->getId(), mCrtc->getModeProperty(), 0);
     return okay;
 }
 
@@ -549,6 +728,27 @@ bool DrmPipeline::setupMode(DrmAtomicRequest* request, PipelineMetadata& metadat
     bool okay = true;
     if (metadata.mode) {
         okay &= request->set(mCrtc->getId(), mCrtc->getModeProperty(), *metadata.mode);
+        okay &= request->set(mCrtc->getId(), mCrtc->getFrameRateChangeProperty(), metadata.seamless);
+    }
+    return okay;
+}
+
+bool DrmPipeline::setupPixelFormat(DrmAtomicRequest* request, PipelineMetadata& metadata)
+{
+    bool okay = true;
+    if (metadata.pixelFormat) {
+        okay &= request->set(mConnector->getId(), mConnector->getPixelFormatProperty(),
+                             *metadata.pixelFormat);
+    }
+    return okay;
+}
+
+bool DrmPipeline::setupDynamicRange(DrmAtomicRequest* request, PipelineMetadata& metadata)
+{
+    bool okay = true;
+    if (metadata.dynamicRange) {
+        okay &= request->set(mConnector->getId(), mConnector->getDynamicRangeProperty(),
+                             *metadata.dynamicRange);
     }
     return okay;
 }
@@ -569,6 +769,23 @@ void DrmPipeline::update()
     mConnector->syncFromHardware(mDrmClient.fd());
 }
 
+drmModeConnection DrmPipeline::getConnection()
+{
+    std::lock_guard<std::mutex> lock(mConnectorLock);
+
+    if (mConnector) {
+        mConnector->retrieveConnectionFromDriver(mDrmClient.fd());
+        return mConnector->connection();
+    }
+
+    return DRM_MODE_UNKNOWNCONNECTION;
+}
+
+bool DrmPipeline::varyFrom(const DrmCrtc* crtc, const DrmConnector* connector) const
+{
+    return (crtc && crtc != mCrtc) || (connector && connector != mConnector);
+}
+
 std::shared_ptr<drmVsyncThread>& DrmPipeline::createVsyncThread()
 {
     return drmVsyncThread::get(mDrmClient);
@@ -579,20 +796,20 @@ std::string DrmPipeline::toString() const
     std::string out;
     std::lock_guard<std::mutex> lock(mConnectorLock);
 
-    out += StringPrintf("\t\t     crtc : [%4d]\n", mCrtc->getId());
+    out += StringPrintf("\t\t     crtc : [%4d] %s\n", mCrtc->getId(), mCrtc->toString().c_str());
     out += StringPrintf("\t\tconnector : [%4d] %s %dx%d@%.2fHz connection : %s\n",
                         mConnector->getId(), drmConnectorName(mConnector->mType),
                         mConnector->width(), mConnector->height(), mConnector->getRefreshRate(),
                         drmConnectionName(mConnector->mStatus));
     out += StringPrintf("\t\t            encoder %s\n", mConnector->encoderInfoString().c_str());
-
     out += StringPrintf("\t\t   planes :\n");
     int index = 0;
-    std::for_each(mPlanes.cbegin(), mPlanes.cend(), [&](const std::unique_ptr<DrmPlane>& plane) {
-        DrmPlane::FeatureInfo feature = plane->feature();
-        out += StringPrintf("\t\t    [%2d] ID %4d  mask 0x%08x\n", index++, feature.planeId,
-                            feature.mask);
-    });
+    std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
+            [&](const std::unique_ptr<DrmPlane>& plane) {
+                DrmPlane::FeatureInfo feature = plane->feature();
+                out += StringPrintf("\t\t    [%2d] ID %4d  mask 0x%08x\n", index++, feature.planeId,
+                        feature.mask);
+            });
 
     return out;
 }

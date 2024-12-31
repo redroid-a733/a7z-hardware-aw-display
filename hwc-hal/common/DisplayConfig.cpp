@@ -70,7 +70,7 @@ void DisplayConfig::addConfigGroups(std::vector<DisplayConfig>* configs)
             if (a.mDpiX != b.mDpiX) {
                 return a.mDpiX < b.mDpiX;
             }
-            return a.mDpiY < b.mDpiY;
+            return a.mDpiY == b.mDpiY;
         }
     };
 

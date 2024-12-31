@@ -18,21 +18,26 @@
 
 #pragma once
 
+#include <mutex>
+#include <utils/RefBase.h>
 #include <postprocess/postprocess.h>
-#include <awsr_mode.h>
-#include <ai-sr.h>
-#include "scale_helper.h"
+#include "AwsrWrapper.h"
+#include "G2dWrapper.h"
+#include "ThreadPool.h"
 
 namespace sunxi {
 
 struct AwsrPostProcessInfo {
+    int left;
+    int top;
+    int right;
+    int bottom;
     unsigned int srcWidth;
     unsigned int srcHeight;
     unsigned int dstWidth;
     unsigned int dstHeight;
     unsigned int inSize;
     unsigned int outSize;
-    Awsr_Context_t *context;
 };
 
 class PostProcessSR : public PostProcess {
@@ -44,13 +49,19 @@ public:
     int terminated() override;
     bool capable(const Input& in, Output& out) override;
     int perform(const Input& in, ANativeWindowBuffer* outBuf) override;
-    void disable() override { }
+    void disable() override;
 
 private:
-    AwsrPostProcessInfo mInfos[sizeof(AwsrModeArray) / sizeof(AwsrModeInfo)];
-    std::unique_ptr<ScaleHelper> mScaleHelper;
-    AwsrPostProcessInfo *mCurrentInfo = nullptr;
+    AwsrPostProcessInfo mCurrentInfo;
+    android::sp<AwsrWrapper> mAwsrWrapper;
+    android::sp<AwsrWrapper> mAwsrWrapperX2;
+    android::sp<AwsrWrapper> mAwsrWrapperX3;
+    android::sp<AwsrWrapper> mAwsrWrapperX4;
+    android::sp<G2dWrapper> mG2dWrapper;
+    android::sp<ThreadPool> mThreadPool;
     long mLastNotifyTime = -1;
+    bool mInfoShow = false;
+    bool mDemoShow = false;
     void notifyAisrInfoChanged(AwsrPostProcessInfo *info);
 };
 

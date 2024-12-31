@@ -749,9 +749,30 @@ TEST_F(PlannerTest, TFBCFrameBufferGotTheTFBCPlane)
     EXPECT_EQ(output.PlaneDatas[1]->InputLayers[0]->id(), mContext.FramebufferTarget->id());
 }
 
+TEST_F(PlannerTest, AFBCWithTransform)
+{
+    PlanningResult output;
+    auto layer1 = createLayer(0);
+    layer1->mRequest = ePlaneFeatureAFBD | ePlaneFeatureAFBD_ROT;
+    layer1->mTransform = HWC_TRANSFORM_ROT_90;
+    mContext.FramebufferTarget->mRequest = ePlaneFeatureTFBD;
+
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAFBD | ePlaneFeatureTFBD | ePlaneFeatureAFBD_ROT);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAFBD);
+    mContext.InputLayers.insert(layer1);
+    int err = mStrategy->perform(mConstraint, &mContext, &output);
+    EXPECT_EQ(err, 0);
+    EXPECT_EQ(output.PlaneDatas.size(), 1);
+
+    EXPECT_EQ(output.PlaneDatas[0]->Id, 0);
+    EXPECT_EQ(output.PlaneDatas[0]->InputLayers[0]->id(), layer1->id());
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Device);
+}
+
 class StrategyNextTest : public ::testing::Test {
 public:
-    StrategyNextTest() { mPlanner = std::make_unique<LayerPlanner>(); }
+    StrategyNextTest() : mConstraint({}) { mPlanner = std::make_unique<LayerPlanner>(); }
 
     ~StrategyNextTest() override {}
 
@@ -808,6 +829,206 @@ TEST_F(StrategyNextTest, testGpuOnlyStrategy)
     mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
 
     auto layer1 = createLayer(0);
+    auto layer2 = createLayer(1);
+    mContext.InputLayers.insert(layer1);
+    mContext.InputLayers.insert(layer2);
+
+    PlanningResult output;
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 1);
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Client);
+    EXPECT_EQ(layer2->compositionFromValidated(), HWC2::Composition::Client);
+
+    std::string str;
+    mPlanner->dump(str);
+
+    printf("\n%s\n", str.c_str());
+}
+
+//
+// SharedScaler Mode testing
+//
+TEST_F(StrategyNextTest, testNoScalerRequired)
+{
+    mConstraint.SharedScaler = true;
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+
+    auto layer1 = createLayer(0);
+    auto layer2 = createLayer(1);
+    mContext.InputLayers.insert(layer1);
+    mContext.InputLayers.insert(layer2);
+
+    PlanningResult output;
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 2);
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Device);
+    EXPECT_EQ(layer2->compositionFromValidated(), HWC2::Composition::Device);
+
+    std::string str;
+    mPlanner->dump(str);
+
+    printf("\n%s\n", str.c_str());
+}
+
+TEST_F(StrategyNextTest, testNoScreenScale)
+{
+    mConstraint.SharedScaler = false;
+
+    auto transform = new ScreenTransform();
+    transform->setScreenSize(1920, 1080);
+    transform->update();
+    mConstraint.ScreenTransformMatrix = transform;
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+
+    auto layer1 = createLayer(0);
+    auto layer2 = createLayer(1);
+    mContext.InputLayers.insert(layer1);
+    mContext.InputLayers.insert(layer2);
+
+    PlanningResult output;
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 2);
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Device);
+    EXPECT_EQ(layer2->compositionFromValidated(), HWC2::Composition::Device);
+
+    std::string str;
+    mPlanner->dump(str);
+
+    printf("\n%s\n", str.c_str());
+}
+
+TEST_F(StrategyNextTest, testNeedScreenScale)
+{
+    mConstraint.SharedScaler = true;
+
+    auto transform = new ScreenTransform();
+    transform->setScreenSize(1920, 1080);
+    transform->update();
+    mConstraint.ScreenTransformMatrix = transform;
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+
+    auto layer1 = createLayer(0);
+    auto layer2 = createLayer(1);
+    mContext.InputLayers.insert(layer1);
+    mContext.InputLayers.insert(layer2);
+
+    PlanningResult output;
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 1);
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Client);
+    EXPECT_EQ(layer2->compositionFromValidated(), HWC2::Composition::Client);
+
+    std::string str;
+    mPlanner->dump(str);
+
+    printf("\n%s\n", str.c_str());
+}
+
+TEST_F(StrategyNextTest, testVideoLayerFirst)
+{
+    mConstraint.SharedScaler = true;
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD | ePlaneFeatureVideo);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+
+    auto layer1 = createLayer(0);
+    layer1->mSourceCrop   = hwc_rect_t{0, 0, 640, 360};
+    layer1->mDisplayFrame = hwc_rect_t{0, 0, 320, 180};
+
+    auto layer2 = createLayer(1);
+    // video layer with display frame scale
+    layer2->mPixelFormat = HAL_PIXEL_FORMAT_YV12;
+    layer2->mSourceCrop   = hwc_rect_t{0, 0, 640, 360};
+    layer2->mDisplayFrame = hwc_rect_t{960, 540, 1280, 720};
+
+    mContext.InputLayers.insert(layer1);
+    mContext.InputLayers.insert(layer2);
+
+    PlanningResult output;
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 2);
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Client);
+    EXPECT_EQ(layer2->compositionFromValidated(), HWC2::Composition::Device);
+
+    std::string str;
+    mPlanner->dump(str);
+
+    printf("\n%s\n", str.c_str());
+}
+
+
+TEST_F(StrategyNextTest, testVideoLayerSortByZorder)
+{
+    mConstraint.SharedScaler = true;
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD | ePlaneFeatureVideo);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+
+    auto layer1 = createLayer(0);
+    layer1->mPixelFormat = HAL_PIXEL_FORMAT_YV12;
+    layer1->mSourceCrop   = hwc_rect_t{0, 0, 640, 360};
+    layer1->mDisplayFrame = hwc_rect_t{0, 0, 320, 180};
+
+    auto layer2 = createLayer(1);
+    // video layer with display frame scale
+    layer2->mPixelFormat = HAL_PIXEL_FORMAT_YV12;
+    layer2->mSourceCrop   = hwc_rect_t{0, 0, 640, 360};
+    layer2->mDisplayFrame = hwc_rect_t{960, 540, 1280, 720};
+
+    mContext.InputLayers.insert(layer1);
+    mContext.InputLayers.insert(layer2);
+
+    PlanningResult output;
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 2);
+
+    EXPECT_EQ(layer1->compositionFromValidated(), HWC2::Composition::Device);
+    EXPECT_EQ(layer2->compositionFromValidated(), HWC2::Composition::Client);
+
+    std::string str;
+    mPlanner->dump(str);
+
+    printf("\n%s\n", str.c_str());
+}
+
+TEST_F(StrategyNextTest, testClientTargetGotScaler)
+{
+    mConstraint.SharedScaler = true;
+
+    auto transform = new ScreenTransform();
+    transform->setScreenSize(1920, 1080);
+    transform->update();
+    mConstraint.ScreenTransformMatrix = transform;
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAlpha | ePlaneFeatureAFBD);
+
+    auto layer1 = createLayer(0);
+    layer1->mPixelFormat = HAL_PIXEL_FORMAT_YV12;
+
     auto layer2 = createLayer(1);
     mContext.InputLayers.insert(layer1);
     mContext.InputLayers.insert(layer2);

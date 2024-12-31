@@ -66,6 +66,22 @@ cc_library_shared {
 
 cc_library_static {
     srcs: [
+        "debug.cpp",
+        "Engine.cpp",
+        "Engine2.cpp",
+        "EGLNativeBuffer.cpp",
+        "EGLNativeBufferCache.cpp",
+    ],
+
+    name: "librender-static",
+    defaults: ["sunxidisplayconfig_defaults", "librender_defaults"],
+    export_include_dirs: [
+        "include",
+    ],
+}
+
+cc_library_static {
+    srcs: [
         "tests/config.cpp",
     ],
 
@@ -117,7 +133,8 @@ cc_binary {
     name: "afbc-render",
     srcs: [
         "tests/afbc-render.cpp",
-        "tests/utils.cpp"
+        "tests/utils.cpp",
+        "tests/pattern.cpp",
     ],
     shared_libs: [
         "librender",
@@ -137,7 +154,8 @@ cc_binary {
     name: "afbc-convert",
     srcs: [
         "tests/afbc-convert.cpp",
-        "tests/utils.cpp"
+        "tests/utils.cpp",
+        "tests/pattern.cpp",
     ],
     shared_libs: [
         "librender",

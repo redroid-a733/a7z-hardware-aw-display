@@ -37,14 +37,20 @@ LOCAL_CFLAGS += -Wno-unused-parameter \
 SUNXI_DRM_HWC_ENABLED ?= false
 
 ifeq ($(SUNXI_DRM_HWC_ENABLED), true)
-LOCAL_STATIC_LIBRARIES := libhwc-common-static sunxi-drmhwc-static vendor.display.config@1.0-drm-impl
+LOCAL_STATIC_LIBRARIES := libhwc-common-static sunxi-drmhwc-static vendor.display.config-V1-service
 LOCAL_STATIC_LIBRARIES += sunxi-drmhwc-strategy-static layer_trace_proto
 LOCAL_STATIC_LIBRARIES += libhwc_dramdfs_static
+ifeq ($(CONFIG_AW_DISPLAY_PARAM), true)
+LOCAL_STATIC_LIBRARIES += libdisplayparameter
+endif
 LOCAL_SHARED_LIBRARIES += libhwc-postprocess
+LOCAL_SHARED_LIBRARIES += vendor.display.config-V1-ndk
 LOCAL_SHARED_LIBRARIES += libdrm libhidlbase libhidltransport libprotobuf-cpp-lite
 else
 LOCAL_STATIC_LIBRARIES := libhwc3-static libhwc_dramdfs_static
+LOCAL_SHARED_LIBRARIES += libhwc_config vendor.display.config@1.0
 LOCAL_SHARED_LIBRARIES += libdisplayconfig vendor.display.config@1.0-impl
+LOCAL_SHARED_LIBRARIES += libhwc-postprocess
 endif
 
 LOCAL_SRC_FILES := \
@@ -57,10 +63,6 @@ endif
 
 LOCAL_STATIC_LIBRARIES += libawhdr10p
 LOCAL_STATIC_LIBRARIES += libawhdrvivid
-
-LOCAL_SHARED_LIBRARIES += \
-		libhwc_config \
-		vendor.display.config@1.0
 
 ifeq ($(CONFIG_AW_DISPLAY_DRAM_DFS_SERVICE), true)
 LOCAL_SHARED_LIBRARIES += \
@@ -77,10 +79,15 @@ LOCAL_SHARED_LIBRARIES += \
 		libsysutils \
 		libsync     \
 		libprocessgroup \
-		liblog
+		liblog \
+		libbinder_ndk
 
 # install IDisplayConfig vintf_fragments
+ifeq ($(SUNXI_DRM_HWC_ENABLED), true)
+LOCAL_REQUIRED_MODULES := displayconfig-aidl-vintf
+else
 LOCAL_REQUIRED_MODULES := displayconfig-vintf
+endif
 
 include $(BUILD_SHARED_LIBRARY)
 

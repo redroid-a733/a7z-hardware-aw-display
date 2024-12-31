@@ -35,6 +35,7 @@ enum FallbackErrorCode {
     eColorTransformNotSupport,
     ePremultAlpha,
     eNoSuitablePlane,
+    eNoAvailableScaler,
 };
 
 static inline const char* getErrorCodeString(int error) {
@@ -55,6 +56,7 @@ static inline const char* getErrorCodeString(int error) {
         case eColorTransformNotSupport: return "color transform not supported";
         case ePremultAlpha: return "premultiplied alpha not supported";
         case eNoSuitablePlane: return "no suitable hardware plane for layer";
+        case eNoAvailableScaler: return "no available hardware scaler";
         default: return "unknown";
     }
 }

@@ -37,6 +37,7 @@ cc_binary {
         "-DANDROID_PLT",
         "-DLOG_TAG=\"Sunxi_PQ\"",
 	"-DFCM_10BIT_ENABLE",
+        "-Wno-unused-parameter",
     ],
     include_dirs: [
         "hardware/aw/display/include/",

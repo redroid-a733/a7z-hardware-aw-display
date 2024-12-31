@@ -165,3 +165,117 @@ int dumpBuffer(int buf, int w, int h, int bpp, const char* path)
     return 0;
 }
 
+
+struct type_name {
+    unsigned int type;
+    const char* name;
+};
+
+static const char* __lookup_type_name__(
+        unsigned int type, const struct type_name* table, unsigned int count)
+{
+    unsigned int i;
+
+    for (i = 0; i < count; i++)
+        if (table[i].type == type)
+            return table[i].name;
+
+    return "unknow";
+}
+
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+
+static const struct type_name standard_name[] = {
+        {HAL_DATASPACE_STANDARD_UNSPECIFIED, "UNSPECIFIED"},
+        {HAL_DATASPACE_STANDARD_BT709, "BT709"},
+        {HAL_DATASPACE_STANDARD_BT601_625, "BT601_625"},
+        {HAL_DATASPACE_STANDARD_BT601_625_UNADJUSTED, "BT601_625_UNADJUSTED"},
+        {HAL_DATASPACE_STANDARD_BT601_525, "BT601_525"},
+        {HAL_DATASPACE_STANDARD_BT601_525_UNADJUSTED, "BT601_525_UNADJUSTED"},
+        {HAL_DATASPACE_STANDARD_BT2020, "BT2020"},
+        {HAL_DATASPACE_STANDARD_BT2020_CONSTANT_LUMINANCE, "BT2020_CONSTANT_LUMINANCE"},
+        {HAL_DATASPACE_STANDARD_BT470M, "BT470M"},
+        {HAL_DATASPACE_STANDARD_FILM, "FILM"},
+        {HAL_DATASPACE_STANDARD_DCI_P3, "DCI_P3"},
+        {HAL_DATASPACE_STANDARD_ADOBE_RGB, "ADOBE_RGB"},
+};
+
+static const struct type_name range_name[] = {
+        {HAL_DATASPACE_RANGE_UNSPECIFIED, "UNSPECIFIED"},
+        {HAL_DATASPACE_RANGE_FULL, "FULL"},
+        {HAL_DATASPACE_RANGE_LIMITED, "LIMITED"},
+        {HAL_DATASPACE_RANGE_EXTENDED, "EXTENDED"},
+};
+
+static const struct type_name transfer_name[] = {
+        {HAL_DATASPACE_TRANSFER_UNSPECIFIED, "UNSPECIFIED"},
+        {HAL_DATASPACE_TRANSFER_LINEAR, "LINEAR"},
+        {HAL_DATASPACE_TRANSFER_SRGB, "SRGB"},
+        {HAL_DATASPACE_TRANSFER_SMPTE_170M, "SMPTE_170M"},
+        {HAL_DATASPACE_TRANSFER_GAMMA2_2, "GAMMA2_2"},
+        {HAL_DATASPACE_TRANSFER_GAMMA2_6, "GAMMA2_6"},
+        {HAL_DATASPACE_TRANSFER_GAMMA2_8, "GAMMA2_8"},
+        {HAL_DATASPACE_TRANSFER_ST2084, "ST2084"},
+        {HAL_DATASPACE_TRANSFER_HLG, "HLG"},
+};
+
+std::string getHalDataspaceString(android_dataspace_t dataspace)
+{
+    const char* standard = __lookup_type_name__(dataspace & HAL_DATASPACE_STANDARD_MASK, standard_name, ARRAY_SIZE(standard_name));
+    const char* range = __lookup_type_name__(dataspace & HAL_DATASPACE_RANGE_MASK, range_name, ARRAY_SIZE(range_name));
+    const char* transfer = __lookup_type_name__(dataspace & HAL_DATASPACE_TRANSFER_MASK, transfer_name, ARRAY_SIZE(transfer_name));
+
+    std::string out;
+    out.append(standard).append("-").append(range).append("-").append(transfer);
+    return out;
+}
+
+#define AFBC_FILEHDR_SIGNATURE (('C' << 24) | ('B' << 16) | ('F' << 8) | 'A')
+#define OFFSET_(type_, member_) ((size_t) & ((type_*)0)->member_)
+
+std::tuple<int, int> getAfbcImageCrop(buffer_handle_t handle)
+{
+    if (NULL != handle) {
+        private_handle_t* hdl = (private_handle_t*)handle;
+        void* base = NULL;
+        int metadatafd = hdl->metadata_fd;
+        int crop[2] = {0, 0};
+
+        if (0 == hdl->ion_metadata_size) {
+            DLOGW_IF(kTagStrategy, "ion_metadata_size is invalid");
+            return std::make_tuple(0, 0);
+        }
+
+        int size = hdl->ion_metadata_size;
+        base = mmap(NULL, size, PROT_READ, MAP_SHARED, metadatafd, 0);
+        if (base == MAP_FAILED) {
+            DLOGE("ion_map failed, fd=%d, size=%d\n", metadatafd, size);
+            return std::make_tuple(0, 0);
+        }
+
+        struct sunxi_metadata* ptr = (struct sunxi_metadata*)base;
+        struct afbc_header* p = &(ptr->afbc_head);
+
+        if (CC_UNLIKELY(Debug::get().enable(kTagStrategy))) {
+            DLOGD("AFBC File Header:");
+            DLOGD("  signature: %u, filehdr size: %u, version: %u, body size: %u", p->signature, p->filehdr_size, p->version, p->body_size);
+            DLOGD("  components: %u, header layout: %u, yuv transform: %u, block split: %u", p->ncomponents, p->header_layout, p->yuv_transform, p->block_split);
+            DLOGD("  inputbits: [%u, %u, %u, %u]", p->inputbits[0], p->inputbits[1], p->inputbits[2], p->inputbits[3]);
+            DLOGD("  block size: %ux%u, buffer size: %ux%u", p->block_width, p->block_height, p->width, p->height);
+            DLOGD("  left_crop: %u, top_crop: %u, block layout: %u", p->left_crop, p->top_crop, p->block_layout);
+            DLOGD("  sizeof sunxi_metadata: %zu, afbc_header offset: %zu", sizeof(struct sunxi_metadata), OFFSET_(struct sunxi_metadata, afbc_head));
+        }
+
+        if (p->signature == AFBC_FILEHDR_SIGNATURE && p->top_crop < 16 && p->left_crop < 64) {
+            crop[0] = p->left_crop;
+            crop[1] = p->top_crop;
+            DLOGW_IF(kTagStrategy, "final: letf_crop=%d top_crop=%d", crop[0], crop[1]);
+        }
+
+        munmap(base, size);
+        return std::make_tuple(crop[0], crop[1]);
+    }
+
+    return std::make_tuple(0, 0);
+}
+

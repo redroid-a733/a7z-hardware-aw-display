@@ -30,7 +30,9 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <map>
 
+#include "drmHelper.h"
 #include "drmMode.h"
 #include "drmProp.h"
 
@@ -54,7 +56,7 @@ private:
     { }
 };
 
-class DrmConnector {
+class DrmConnector : public Usage {
 public:
     static std::unique_ptr<DrmConnector> create(
         ::android::base::borrowed_fd drmFd, uint32_t connectorId);
@@ -70,34 +72,55 @@ public:
     uint32_t height() const;
     float getRefreshRate() const;
     bool internal() const;
+    bool lcd() const;
     bool compatible(const DrmCrtc* crtc);
     int setEncoder(std::vector<std::unique_ptr<DrmEncoder>>& encoders);
     int initBootstrpMode(const DrmMode* mode);
-    void setActiveMode(uint32_t modeBlobId);
+    int setActiveMode(uint32_t modeBlobId);
     std::string encoderInfoString() const;
 
     const DrmProp& getCrtcProperty() const { return mCrtc; }
-    const DrmMode* getDefaultMode() const { return mModes[0].get(); }
+    const DrmProp& getPixelFormatProperty() const { return mPixelFormatProp; }
+    const DrmProp& getDynamicRangeProperty() const { return mDynamicRangeProp; }
+    const DrmMode* getDefaultMode() const;
     uint32_t getActiveModeId() const;
     std::vector<DrmMode> getSupportedModes() const;
+    int getPixelFormatBitMasks(std::map<std::string, uint64_t>& bitmask) const;
+    int getSupportedPixelFormats() const;
+    int getPixelFormat() const;
+    int getDynamicRangeBitMasks(std::map<std::string, uint64_t>& bitmask) const;
+    int getSupportedDynamicRange() const;
+    int getDynamicRange() const;
+
+    // retrieve connection from underlay driver
+    void retrieveConnectionFromDriver(::android::base::borrowed_fd drmFd);
 
     friend class DrmPipeline;
 private:
-    DrmConnector(uint32_t id) : mId(id) { }
+    DrmConnector(::android::base::borrowed_fd drmFd_, uint32_t id)
+        : drmFd(dup(drmFd_.get())), mId(id) { }
     int syncFromHardware(::android::base::borrowed_fd drmFd);
 
     friend class DrmPlane;
 
+    ::android::base::unique_fd drmFd;
     const uint32_t mId = -1;
     DrmProp mCrtc;
     DrmProp mEdidProp;
     std::optional<std::vector<uint8_t>> mEdid;
+
+    DrmProp mPixelFormatCapProp;
+    DrmProp mPixelFormatProp;
+    DrmProp mDynamicRangeCapProp;
+    DrmProp mDynamicRangeProp;
 
     mutable std::mutex mLock;
     uint32_t mType = DRM_MODE_CONNECTOR_Unknown;
     drmModeConnection mStatus = DRM_MODE_UNKNOWNCONNECTION;
     std::vector<std::unique_ptr<DrmMode>> mModes;
     std::unique_ptr<DrmMode> mActiveMode;
+    uint32_t mPhysicalWidth = 0;
+    uint32_t mPhysicalHeight = 0;
 
     std::vector<uint32_t> mSupportedEncoders;
     std::unique_ptr<DrmEncoder> mEncoder;

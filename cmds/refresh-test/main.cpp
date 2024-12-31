@@ -393,7 +393,7 @@ static int parse_options(int argc, char** argv)
 
         switch (c) {
             case 'a': Alpha = strtof(optarg, nullptr); break;
-            case 'c': Timeout = strtof(optarg, nullptr); break;
+            case 't': Timeout = strtof(optarg, nullptr); break;
             case 'v': verbose = 1; break;
             case 'l': LockTest = 1; break;
             case 'h':

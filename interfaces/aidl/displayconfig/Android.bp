@@ -1,0 +1,72 @@
+// This is the expected build file, but it may not be right in all cases
+
+aidl_interface {
+    name: "vendor.display.config",
+    vendor_available: true,
+    host_supported: false,
+    srcs: ["vendor/display/config/*.aidl"],
+    stability: "vintf",
+    imports: [
+        "android.hardware.common-V2",
+    ],
+    backend: {
+        cpp: {
+            // FIXME should this be disabled?
+            // prefer NDK backend which can be used anywhere
+            // If you disable this, you also need to delete the C++
+            // translate code.
+            enabled: false,
+        },
+        java: {
+            sdk_version: "system_current",
+            enabled: false,
+        },
+    },
+    versions_with_info: [
+        {
+            version: "1",
+            imports: ["android.hardware.common-V2"],
+        },
+    ],
+    //frozen: true,
+
+    //versions: [
+    //    "1",
+    //],
+}
+
+//cc_library {
+//    name: "vendor.display.config-translate-cpp",
+//    srcs: ["translate/vendor/display/config/translate-cpp.cpp"],
+//    shared_libs: [
+//        "libbinder",
+//        "libhidlbase",
+//        "vendor.display.config-V1-cpp",
+//        "libutils",
+//        "vendor.display.config@1.0",
+//    ],
+//    export_include_dirs: ["include"],
+//}
+//
+//cc_library {
+//    name: "vendor.display.config-translate-ndk",
+//    vendor_available: true,
+//    srcs: ["translate/vendor/display/config/translate-ndk.cpp"],
+//    shared_libs: [
+//        "libbinder_ndk",
+//        "libhidlbase",
+//        "vendor.display.config-V1-ndk",
+//        "vendor.display.config@1.0",
+//    ],
+//    export_include_dirs: ["include"],
+//}
+
+//java_library {
+//    name: "vendor.display.config-translate-java",
+//    srcs: ["translate/vendor/display/config/Translate.java"],
+//    libs: [
+//        "vendor.display.config-V1-java",
+//        "vendor.display.config-V1.0-java",
+//    ],
+//    sdk_version: "system_current",
+//}

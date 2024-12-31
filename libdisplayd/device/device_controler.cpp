@@ -395,6 +395,16 @@ void DeviceControler::onDeviceReconnected()
     }
 }
 
+int DeviceControler::setClientDisplayMode(int mode)
+{
+    return mClient.setOutputMode(mLogicalId, mType, mode);
+}
+
+int DeviceControler::setClientDisplayOutputInfo(int xres, int yres, int refreshRate)
+{
+    return mClient.setOutputInfo(mLogicalId, xres, yres, refreshRate);
+}
+
 void DeviceControler::hwcBlank(int blank)
 {
     mClient.blank(mLogicalId, blank);

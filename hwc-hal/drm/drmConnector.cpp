@@ -36,11 +36,15 @@ std::unique_ptr<DrmEncoder> DrmEncoder::create(uint32_t id, uint32_t type, DrmCr
 std::unique_ptr<DrmConnector> DrmConnector::create(
         ::android::base::borrowed_fd drmFd, uint32_t connectorId)
 {
-    std::unique_ptr<DrmConnector> connector(new DrmConnector(connectorId));
+    std::unique_ptr<DrmConnector> connector(new DrmConnector(drmFd, connectorId));
 
     DrmPropertyMap propMap = {
         {"CRTC_ID", &connector->mCrtc},
         {"EDID", &connector->mEdidProp},
+        {"pixelformat_support", &connector->mPixelFormatCapProp},
+        {"pixelformat", &connector->mPixelFormatProp},
+        {"dynamicrange_support", &connector->mDynamicRangeCapProp},
+        {"dynamicrange", &connector->mDynamicRangeProp},
     };
 
     DLOGD_IF(kTagDRMKMS, "Loading properties for connector: %" PRIu32, connectorId);
@@ -48,6 +52,7 @@ std::unique_ptr<DrmConnector> DrmConnector::create(
         DLOGE("Failed to load connector properties.");
         return nullptr;
     }
+    DLOGI("CONNECTOR [%d] attached CRTC: %d", connectorId, connector->mCrtc.getValue());
 
     if (connector->syncFromHardware(drmFd) != 0)
         return nullptr;
@@ -92,29 +97,61 @@ int DrmConnector::syncFromHardware(::android::base::borrowed_fd drmFd)
 
     mType = drmConnector->connector_type;
     mStatus = drmConnector->connection;
+    mPhysicalWidth = drmConnector->mmWidth;
+    mPhysicalHeight = drmConnector->mmHeight;
     mSupportedEncoders.assign(drmConnector->encoders,
                               drmConnector->encoders + drmConnector->count_encoders);
 
-    // reset all modes and sync from driver !
-    mModes.clear();
+    // update all modes and sync from driver !
     DLOGI("DrmConnector type=%d", mType);
+    std::vector<std::unique_ptr<DrmMode>> newmodes;
+
     for (uint32_t i = 0; i < drmConnector->count_modes; i++) {
-        auto mode = DrmMode::create(drmFd, drmConnector->modes[i]);
-        if (!mode) {
-            DLOGE("Failed to create mode for connector.");
-            return -ENOMEM;
+        bool found = false;
+        for (auto iter = mModes.begin(); iter != mModes.end();) {
+            if ((*iter)->equal(drmConnector->modes[i])) {
+                newmodes.push_back(std::move(*iter));
+                iter = mModes.erase(iter);
+                found = true;
+                break;
+            } else {
+                ++iter;
+            }
         }
 
-        DLOGI("  mode[%02d]: %dx%d@%fHz", i, mode->hdisplay, mode->vdisplay,
-              1000.0f * mode->clock / ((float)mode->vtotal * (float)mode->htotal));
-
-        mModes.push_back(std::move(mode));
+        if (!found) {
+            auto mode = DrmMode::create(drmFd, drmConnector->modes[i]);
+            if (!mode) {
+                DLOGE("Failed to create mode for connector.");
+                return -ENOMEM;
+            }
+            DLOGI("  mode[%02d]: %s", mode->getBlobId(), mode->toString().c_str());
+            newmodes.push_back(std::move(mode));
+        }
     }
+
+    mModes.swap(newmodes);
 
     return 0;
 }
 
-void DrmConnector::setActiveMode(uint32_t modeBlobId)
+void DrmConnector::retrieveConnectionFromDriver(::android::base::borrowed_fd drmFd)
+{
+    std::lock_guard<std::mutex> lock(mLock);
+
+    // load supported modes
+    auto drmConnector = DrmUniquePtr<drmModeConnector>(drmModeGetConnector(drmFd.get(), mId),
+            [](drmModeConnector* it) { drmModeFreeConnector(it); });
+    if (!drmConnector) {
+        DLOGE("Failed to load connector.");
+        return;
+    }
+
+    mStatus = drmConnector->connection;
+    return;
+}
+
+int DrmConnector::setActiveMode(uint32_t modeBlobId)
 {
     auto it = std::find_if(mModes.begin(), mModes.end(),
             [&](const std::unique_ptr<DrmMode>& m) { return m->getBlobId() == modeBlobId; });
@@ -122,13 +159,12 @@ void DrmConnector::setActiveMode(uint32_t modeBlobId)
     if (it != mModes.end()) {
         std::unique_ptr<DrmMode>& mode = *it;
         mActiveMode = std::make_unique<DrmMode>(*mode.get());
-        DLOGI("active mode change: [%02d] %dx%d@%fHz", mActiveMode->getBlobId(),
-                mActiveMode->hdisplay, mActiveMode->vdisplay,
-                1000.0f * mActiveMode->clock /
-                        ((float)mActiveMode->vtotal * (float)mActiveMode->htotal));
-    } else {
-        DLOGE("setActiveMode failure: modeBlobId=%d not found", modeBlobId);
+        DLOGI("active mode change: [%02d] %s", mActiveMode->getBlobId(), mActiveMode->toString().c_str());
+        return 0;
     }
+
+    DLOGE("setActiveMode failure: modeBlobId=%d not found", modeBlobId);
+    return -1;
 }
 
 int DrmConnector::initBootstrpMode(const DrmMode* mode)
@@ -138,9 +174,17 @@ int DrmConnector::initBootstrpMode(const DrmMode* mode)
 
     if (mode == nullptr) {
         /* update the active mode as default mode */
-        mActiveMode = std::make_unique<DrmMode>(*getDefaultMode());
+        setActiveMode(getDefaultMode()->getBlobId());
     } else {
-        setActiveMode(mode->getBlobId());
+        auto it = std::find_if(mModes.begin(), mModes.end(),
+                [&](const std::unique_ptr<DrmMode>& m) { return m->equal(*mode); });
+        if (it != mModes.end()) {
+            std::unique_ptr<DrmMode>& lmode = *it;
+            setActiveMode(lmode->getBlobId());
+        } else {
+            DLOGE("initBootstrpMode failure: modeBlobId=%d %s", mode->getBlobId(), mode->toString().c_str());
+            setActiveMode(getDefaultMode()->getBlobId());
+        }
     }
 
     return 0;
@@ -153,12 +197,12 @@ uint32_t DrmConnector::getActiveModeId() const
 
 uint32_t DrmConnector::width() const
 {
-    return mActiveMode ? mActiveMode->hdisplay : 0;
+    return mActiveMode ? mActiveMode->getModeInfo().hdisplay : 0;
 }
 
 uint32_t DrmConnector::height() const
 {
-    return mActiveMode ? mActiveMode->vdisplay : 0;
+    return mActiveMode ? mActiveMode->getModeInfo().vdisplay : 0;
 }
 
 float DrmConnector::getRefreshRate() const
@@ -177,11 +221,84 @@ std::vector<DrmMode> DrmConnector::getSupportedModes() const
     return out;
 }
 
+int DrmConnector::getPixelFormatBitMasks(std::map<std::string, uint64_t>& bitmask) const
+{
+    const std::vector<DrmProp::PropertyEnum>& pixelFormatEnums = mPixelFormatCapProp.getEnums();
+    for (auto& e : pixelFormatEnums) {
+        bitmask[e.name] = e.value;
+    }
+    return 0;
+}
+
+int DrmConnector::getSupportedPixelFormats() const
+{
+    uint64_t pixelFormatSupportValue = 0;
+    getDrmPropertyValue(drmFd.get(), mId, DRM_MODE_OBJECT_CONNECTOR,
+                        "pixelformat_support", &pixelFormatSupportValue);
+    return (int)pixelFormatSupportValue;
+}
+
+const DrmMode* DrmConnector::getDefaultMode() const
+{
+    drmModeModeInfo modeInfo;
+    /* if PREFERRED mode found, use it */
+    for (auto iter = mModes.begin(); iter != mModes.end(); iter++) {
+        modeInfo = (*iter)->getModeInfo();
+        if (modeInfo.type & DRM_MODE_TYPE_PREFERRED) {
+            DLOGI("Fetch Preferred mode(%s@%f) as default mode", modeInfo.name, modeInfo.vrefresh,
+                    1000.0f * modeInfo.clock / ((float)modeInfo.vtotal * (float)modeInfo.htotal));
+            return (*iter).get();
+        }
+    }
+
+    /* if no preferred mode exit, use first one */
+    return mModes[0].get();
+}
+
+int DrmConnector::getPixelFormat() const
+{
+    uint64_t pixelFormat;
+    getDrmPropertyValue(drmFd.get(), mId, DRM_MODE_OBJECT_CONNECTOR,
+                        "pixelformat", &pixelFormat);
+    return (int)pixelFormat;
+}
+
+int DrmConnector::getDynamicRangeBitMasks(std::map<std::string, uint64_t>& bitmask) const
+{
+    const std::vector<DrmProp::PropertyEnum>& dynamicRangeEnums = mDynamicRangeCapProp.getEnums();
+    for (auto& e : dynamicRangeEnums) {
+        bitmask[e.name] = e.value;
+    }
+    return 0;
+}
+
+int DrmConnector::getSupportedDynamicRange() const
+{
+    uint64_t dynamicRangeSupported = 0;
+    getDrmPropertyValue(drmFd.get(), mId, DRM_MODE_OBJECT_CONNECTOR,
+                        "dynamicrange_support", &dynamicRangeSupported);
+    return (int)dynamicRangeSupported;
+}
+
+int DrmConnector::getDynamicRange() const
+{
+    uint64_t dynamicRange;
+    getDrmPropertyValue(drmFd.get(), mId, DRM_MODE_OBJECT_CONNECTOR,
+                        "dynamicrange", &dynamicRange);
+    return (int)dynamicRange;
+}
+
 bool DrmConnector::internal() const
 {
     return mType == DRM_MODE_CONNECTOR_LVDS || mType == DRM_MODE_CONNECTOR_eDP ||
            mType == DRM_MODE_CONNECTOR_DSI || mType == DRM_MODE_CONNECTOR_VIRTUAL ||
            mType == DRM_MODE_CONNECTOR_DPI;
+}
+
+bool DrmConnector::lcd() const
+{
+    return mType == DRM_MODE_CONNECTOR_LVDS || mType == DRM_MODE_CONNECTOR_DPI ||
+           mType == DRM_MODE_CONNECTOR_DSI || mType == DRM_MODE_CONNECTOR_VIRTUAL;
 }
 
 bool DrmConnector::compatible(const DrmCrtc* crtc)

@@ -73,6 +73,10 @@ struct DisplayConstraint {
     // We need this matrix to calculate the final display window.
     const ScreenTransform* ScreenTransformMatrix;
 
+    // In shared scaler mode, the display engine can only process
+    // one scaled layer at a time !
+    bool SharedScaler = 0;
+
     class IHWLayerDetector {
     public:
         // If the hardware supports this layer, ERROR_NONE will be return,

@@ -32,6 +32,9 @@ public:
     int DpcheckModeSupport(int mode);
     int getDeviceConfig(struct disp_device_config *config);
     int setDeviceConfig(struct disp_device_config *config);
+    int getDeviceFps();
+    int getDeviceOutputWidth();
+    int getDeviceOutputHeight();
 
     std::shared_ptr<disp_hw_info> getDisplayEngineFeature() {
         return mDeFeature;

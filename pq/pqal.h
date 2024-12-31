@@ -84,6 +84,9 @@ struct pqal {
     /* dci */
     int (*set_dci)(const char* data, int size);
     int (*get_dci)(char* data, int size);
+    /* dlc */
+    int (*set_dlc)(const char* data, int size);
+    int (*get_dlc)(char* data, int size);
     /* deband */
     int (*set_deband)(const char* data, int size);
     int (*get_deband)(char* data, int size);

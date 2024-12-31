@@ -28,17 +28,23 @@
 #include <string>
 #include <unordered_map>
 
+#include "drmHelper.h"
+#include "drmMode.h"
 #include "drmProp.h"
+#include "sunxi_drm.h"
 
 namespace sunxi {
 
-class DrmCrtc {
+class DrmPlane;
+
+class DrmCrtc : public Usage {
 public:
     static std::unique_ptr<DrmCrtc> create(
         ::android::base::borrowed_fd drmFd, uint32_t crtcId, uint32_t crtcIndexInResourcesArray);
 
     ~DrmCrtc() { }
 
+    void setPlanes(std::vector<std::unique_ptr<DrmPlane>>& planes) { mPlanes = std::move(planes); }
     uint32_t getId() const { return mId; }
 
     const DrmProp& getActiveProperty() const { return mActive; }
@@ -52,7 +58,14 @@ public:
     const DrmProp& getGammaLutProperty() const { return mGammaLut; }
     const DrmProp& getGammaLutSizeProperty() const { return mGammaLutSize; }
     const DrmProp& getColorMatrixProperty() const { return mColorMatrix; }
+    const DrmProp& getFrameRateChangeProperty() const { return mFrameRateChange; }
     uint32_t getIndexInResourcesArray() const { return mIndexInResourcesArray; }
+    DrmMode* getDefaultMode() const { return mDefaultMode.get(); }
+    bool shareScaler() const { return mFeature.feat.share_scaler != 0; }
+
+    std::string toString() const;
+
+    friend class DrmPipeline;
 
 private:
     DrmCrtc(uint32_t id, uint32_t index) : mId(id), mIndexInResourcesArray(index) { }
@@ -61,6 +74,8 @@ private:
 
     const uint32_t mId = -1;
     const uint32_t mIndexInResourcesArray = -1;
+
+    std::vector<std::unique_ptr<DrmPlane>> mPlanes;
 
     DrmProp mActive;
     DrmProp mMode;
@@ -74,6 +89,13 @@ private:
     DrmProp mGammaLut;
     DrmProp mGammaLutSize;
     DrmProp mColorMatrix;
+    DrmProp mFeatureBlob;
+    DrmProp mFrameRateChange;
+
+    /* sunxi de feature info */
+    de_disp_feature mFeature;
+
+    std::unique_ptr<DrmMode> mDefaultMode;
 };
 
 } // namespace sunxi

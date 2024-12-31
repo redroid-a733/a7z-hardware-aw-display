@@ -31,10 +31,13 @@ namespace android {
 #define SF_LAYER_TRACE_FILE "/data/misc/wmtrace/dumpsys.txt"
 #define SF_LAYER_TRACE_CMD  "dumpsys SurfaceFlinger --file"
 #define DISP2_SYS_INFO      "/sys/class/disp/disp/attr/sys"
+#define DRM_STATE_INFO      "/sys/kernel/debug/dri/0/state"
 
 LayerTrace::LayerTrace(const std::string& dir)
     : mOutputDirectory(dir)
-{ }
+{
+    mDumpPath = FileExists(DRM_STATE_INFO) ? DRM_STATE_INFO : DISP2_SYS_INFO;
+}
 
 void LayerTrace::begin()
 {
@@ -46,7 +49,7 @@ void LayerTrace::begin()
 
     // disp2 sysinfo read thread
     mThread = std::thread([&]() {
-        std::string filename = mOutputDirectory + "/disp2-sys-dump.txt";
+        std::string filename = mOutputDirectory + "/disp-state-dump.txt";
         base::unique_fd fd(TEMP_FAILURE_RETRY(
                 open(filename.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_TRUNC | O_CLOEXEC, 0644)));
         if (fd < 0) {
@@ -56,9 +59,9 @@ void LayerTrace::begin()
 
         while (!mTraceStop.load()) {
             usleep(1000 * 500);
-            auto contents = ReadFile(DISP2_SYS_INFO);
+            auto contents = ReadFile(mDumpPath);
             if (!contents.ok()) {
-                std::cerr << "Could not read input file: " << DISP2_SYS_INFO << ", " << contents.error()
+                std::cerr << "Could not read input file: " << mDumpPath << ", " << contents.error()
                           << std::endl;
                 continue;
             }

@@ -38,9 +38,11 @@ class VendorServiceAdapter: public IHWCPrivateService {
 
         /* API define in IHWCPrivateService.h */
         int setDisplayArgs(int display, int cmd1, int cmd2, int data) override;
+        int setPostprocess(int display, int enable) override;
         int blank(int display, int enable) override;
         int switchDevice(const DeviceTable& tables) override;
         int setOutputMode(int display, int type, int mode) override;
+        int setOutputInfo(int display, int xres, int yres, int refreshRate) override;
         int setMargin(int display, int l, int r, int t, int b) override;
         int setVideoRatio(int display, int ratio) override;
         int set3DMode(int display, int mode) override;

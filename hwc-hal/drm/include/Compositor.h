@@ -78,7 +78,8 @@ private:
     #endif
 
     void computeRotatedBufferCrop(const Layer* layer, const OutputBuffer* rotatedBuf, hwc_rect_t& crop);
-    const Layer* postprocess(std::vector<LayerData>& composition);
+    const Layer* postprocess(CompositionContext* ctx, std::vector<LayerData>& composition);
+    int getConnectorModeMaxfps(DrmPipeline& pipeline);
 
     std::string& dumpLayerPlannerResult();
     void dumpInputBuffer(CompositionContext* ctx);
@@ -114,6 +115,8 @@ private:
 
     // Hook for format/scaler/rotate capabilities detect
     std::shared_ptr<DisplayConstraint::IHWLayerDetector> mLayerDetector;
+
+    int mMaxDevicefps;
 
     bool mFreezeContent;
     // use to exit current freezed state and freeze next frame

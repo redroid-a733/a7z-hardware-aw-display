@@ -31,6 +31,11 @@
 #include "drmDisplay.h"
 #include "uniquefd.h"
 
+
+
+#include <sys/syscall.h>
+
+
 using android::base::StringPrintf;
 
 // default fence timeout in ms
@@ -38,20 +43,24 @@ using android::base::StringPrintf;
 
 namespace sunxi {
 
-DrmDisplay::DrmDisplay(std::string name, DrmPipeline* pipe, const Config &config)
-      : mDisplayPipeline(pipe),
-        mCommitedState(nullptr),
-        mPreparedState(nullptr),
-        mDeferredState(nullptr),
-        mDeviceName(name),
-        mDefaultConfig(config),
-        mDisplayEventListener(),
-        mVsyncEnabled(false),
-        mPowerMode(HWC2_POWER_MODE_OFF),
-        mCompositor(new Compositor(*pipe)),
-        mColorTransform(HAL_COLOR_TRANSFORM_IDENTITY),
-        mDemoDirty(false)
-{ }
+DrmDisplay::DrmDisplay(std::string name, std::shared_ptr<DrmPipeline>& pipe, const Config& config)
+    : mDisplayPipeline(pipe),
+      mCommitedState(nullptr),
+      mPreparedState(nullptr),
+      mDeferredState(nullptr),
+      mDeviceName(name),
+      mDefaultConfig(config),
+      mDisplayEventListener(),
+      mVsyncEnabled(false),
+      mPowerMode(HWC2_POWER_MODE_OFF),
+      mCompositor(new Compositor(*pipe)),
+      mColorTransform(HAL_COLOR_TRANSFORM_IDENTITY),
+      mDemoDirty(false),
+      mSmartBackligntDemoDirty(false)
+{
+    initColorMatrixToIdentity();
+    initDisplayConfigs();
+}
 
 DrmDisplay::~DrmDisplay()
 {
@@ -77,43 +86,93 @@ const DeviceBase::Config &DrmDisplay::getDefaultConfig()
     return mDefaultConfig;
 }
 
+void DrmDisplay::initDisplayConfigs()
+{
+    mSupportedConfigs.clear();
+
+    const DrmConnector* connector = mDisplayPipeline->connector();
+    std::vector<DrmMode> modes = connector->getSupportedModes();
+
+    int32_t configId = 0;
+    uint32_t activeModeId = connector->getActiveModeId();
+
+    std::for_each(modes.begin(), modes.end(), [&](const DrmMode& m) {
+        if (connector->lcd()) {
+            mSupportedConfigs.emplace(configId, m);
+            configId++;
+        } else {
+            if (activeModeId == m.getBlobId())
+                mSupportedConfigs.emplace(configId, m);
+        }
+    });
+
+    // fixup the default config
+    for (auto& iter : mSupportedConfigs) {
+        if (iter.second.getBlobId() == activeModeId) {
+            mDefaultConfig.configId = iter.first;
+            mDefaultConfig.refreshRate = DrmMode::refreshRate(&iter.second);
+            mActiveConfig = mDefaultConfig.configId;
+        }
+    }
+}
+
 int DrmDisplay::getDisplayConfigurations(std::vector<DisplayConfig>* out)
 {
     if (out == nullptr)
         return -EINVAL;
 
-    const DrmConnector* connector = mDisplayPipeline->connector();
-    std::vector<DrmMode> modes = connector->getSupportedModes();
-
     out->clear();
-    out->reserve(modes.size());
+    out->reserve(mSupportedConfigs.size());
 
-    // emplace the active mode in frist
     DisplayConfig config;
-    config.mId = mDefaultConfig.configId;
     config.mWidth = mDefaultConfig.width;
     config.mHeight = mDefaultConfig.height;
     config.mDpiX = mDefaultConfig.dpix / 1000.0f;
     config.mDpiY = mDefaultConfig.dpiy / 1000.0f;
-    config.mVsyncPeriodNanos = 1000000000ULL / mDefaultConfig.refreshRate;
     config.mConfigGroup = 0;
-    config.setMinFrameIntervalNs(config.mVsyncPeriodNanos);
-    out->emplace_back(config);
 
-    mSupportedConfigs.clear();
-    uint32_t activeModeId = connector->getActiveModeId();
+    for (auto& [id, mode] : mSupportedConfigs) {
+        config.mId = id;
+        config.mVsyncPeriodNanos = 1000000000ULL / DrmMode::refreshRate(&mode);
+        /*
+         * We only support multiple frame rate now, but not VRR,
+         * So do not enable VRR in DisplayConfigurations.
+         *
+         * config.setMinFrameIntervalNs(config.mVsyncPeriodNanos);
+         */
+        out->emplace_back(config);
+    }
+    DisplayConfig::addConfigGroups(out);
 
-    std::for_each(modes.begin(), modes.end(), [&](const DrmMode& m) {
-        if (m.getBlobId() != activeModeId) {
-            config.mId += 1;
-            config.mVsyncPeriodNanos = 1000000000ULL / DrmMode::refreshRate(&m);
-            config.setMinFrameIntervalNs(config.mVsyncPeriodNanos);
-            out->emplace_back(config);
-            mSupportedConfigs.emplace(config.mId, m);
-        } else {
-            mSupportedConfigs.emplace(0, m);
-        }
-    });
+    return 0;
+}
+
+int DrmDisplay::getLegacyDisplayConfigs(std::vector<DeviceBase::Config>* out)
+{
+    std::vector<DisplayConfig> configs;
+    getDisplayConfigurations(&configs);
+
+    out->clear();
+    out->reserve(configs.size());
+
+    Config config;
+    config.width = mDefaultConfig.width;
+    config.height = mDefaultConfig.height;
+    config.dpix = mDefaultConfig.dpix;
+    config.dpiy = mDefaultConfig.dpiy;
+    config.maxLuminance = 1000;
+    config.isSupportHdr = 0;
+
+    for (auto& it : configs) {
+        config.name = std::string("config-") + std::to_string(it.mId);
+        config.configId = it.mId;
+        config.refreshRate = (int)ceil(1000000000.0f / it.mVsyncPeriodNanos);
+        config.vsyncPeriodNanos = it.mVsyncPeriodNanos;
+        config.configGroup = it.mConfigGroup;
+        out->emplace_back(config);
+        DLOGD_IF(kTagVRR, "config: %d %s %dx%d@%dHz", config.configId, config.name.c_str(),
+                config.width, config.height, config.refreshRate);
+    }
 
     return 0;
 }
@@ -124,6 +183,29 @@ int DrmDisplay::getRefreshRate()
     return mCurrentState.refreshRate;
 }
 
+int DrmDisplay::getActiveConfig()
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    return mActiveConfig;
+}
+
+int DrmDisplay::getCurrentDisplayConfiguration(DisplayConfig* out)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+
+    std::vector<DisplayConfig> configs;
+    getDisplayConfigurations(&configs);
+
+    for (auto& it : configs) {
+        if (it.mId == mActiveConfig) {
+            *out = it;
+            return 0;
+        }
+    }
+
+    return -EINVAL;
+}
+
 DrmDisplay::OutputState& DrmDisplay::OutputState::operator=(DrmDisplay::OutputState& rhs)
 {
     this->pipeline = rhs.pipeline;
@@ -131,6 +213,7 @@ DrmDisplay::OutputState& DrmDisplay::OutputState::operator=(DrmDisplay::OutputSt
     this->yres = rhs.yres;
     this->refreshRate = rhs.refreshRate;
     this->requestMode = std::move(rhs.requestMode);
+    this->seamless = rhs.seamless;
     return *this;
 }
 
@@ -140,16 +223,17 @@ void DrmDisplay::latchOutputState()
 
     // update screen size when output mode change
     if (mCurrentState.requestMode) {
-        mCurrentState.xres = mCurrentState.requestMode->hdisplay;
-        mCurrentState.yres = mCurrentState.requestMode->vdisplay;
+        mCurrentState.xres = mCurrentState.requestMode->getModeInfo().hdisplay;
+        mCurrentState.yres = mCurrentState.requestMode->getModeInfo().vdisplay;
     }
 
     mActivedState = mCurrentState;
     mCompositor->setScreenSize(mActivedState.xres, mActivedState.yres);
-    mCompositor->setContentMargin(100, 100, 100, 100);
+    mCompositor->setContentMargin(mCurrentState.margin[0], mCurrentState.margin[1],
+                                  mCurrentState.margin[2], mCurrentState.margin[3]);
 }
 
-void DrmDisplay::setPipeline(DrmPipeline* pipeline)
+void DrmDisplay::setPipeline(std::shared_ptr<DrmPipeline>& pipeline)
 {
     mCurrentState.pipeline = pipeline;
 }
@@ -201,7 +285,18 @@ void DrmDisplay::commitInternal(CompositionContext* ctx)
 
     if (mActivedState.requestMode) {
         mPreparedState->metadata.mode = mActivedState.requestMode->getBlobId();
+        mPreparedState->metadata.seamless = mActivedState.seamless;
         mActivedState.requestMode = nullptr;
+    }
+
+    if (mPixelFormat) {
+        mPreparedState->metadata.pixelFormat = mPixelFormat;
+        mPixelFormat = std::nullopt;
+    }
+
+    if (mDynamicRange) {
+        mPreparedState->metadata.dynamicRange = mDynamicRange;
+        mDynamicRange = std::nullopt;
     }
 
     // setup color enhance
@@ -227,8 +322,19 @@ void DrmDisplay::commitInternal(CompositionContext* ctx)
         mGammaLutSize = 0;
     }
 
+    if (mSmartBacklight) {
+        mPreparedState->metadata.smartbacklight = mSmartBacklight;
+        mSmartBacklight = std::nullopt;
+    }
+
+    if (mSmartBackligntDemoDirty) {
+        mSmartBackligntDemoDirty = false;
+        EnhanceDemo demo = {mSmartBackligntDemoMode, mActivedState.xres > mActivedState.yres};
+        mPreparedState->metadata.smartbacklight_mode.emplace(demo);
+    }
+
     if (mColorTransformDirty) {
-        if (mColorTransform != HAL_COLOR_TRANSFORM_IDENTITY || whitepointTransform()) {
+        {
             ColorMatrix matrix;
             memcpy(&matrix.Matrix[0], &mColorMatrix[0], sizeof(mColorMatrix));
             mPreparedState->metadata.matrix = matrix;
@@ -290,7 +396,8 @@ void DrmDisplay::setColorTransform(const float *matrix, int32_t hint)
 
 int DrmDisplay::setWhitePoint(hwc_color_t whitepoint)
 {
-    DLOGD("+++ setWhitePoint");
+    DLOGD_IF(kTagEnhance, "sRGB WhitePoint: A-%d R-%d G-%d B-%d", whitepoint.a, whitepoint.r,
+            whitepoint.g, whitepoint.b);
     EventListener* handler = nullptr;
     {
         std::lock_guard<std::mutex> lock(mMutex);
@@ -309,6 +416,14 @@ int DrmDisplay::setWhitePoint(hwc_color_t whitepoint)
 bool DrmDisplay::whitepointTransform() const
 {
     return (mWhitePoint.r != 255 || mWhitePoint.g != 255 || mWhitePoint.b != 255);
+}
+
+void DrmDisplay::initColorMatrixToIdentity()
+{
+    mColorTransformDirty = false;
+    mColorTransform = HAL_COLOR_TRANSFORM_IDENTITY;
+    mWhitePoint = {0xff, 0xff, 0xff, 0xff};
+    updateColorMatrix();
 }
 
 void DrmDisplay::updateColorMatrix()
@@ -349,6 +464,7 @@ void DrmDisplay::setOutput(int xres, int yres, int refreshrate)
     mCurrentState.xres = xres;
     mCurrentState.yres = yres;
     mCurrentState.refreshRate = refreshrate;
+    mCurrentState.seamless = false;
     requestRefreshLocked();
 }
 
@@ -356,6 +472,44 @@ int DrmDisplay::setMode(std::unique_ptr<DrmMode>& mode)
 {
     std::lock_guard<std::mutex> lock(mMutex);
     mCurrentState.requestMode = std::move(mode);
+    mCurrentState.seamless = false;
+    requestRefreshLocked();
+    return 0;
+}
+
+int DrmDisplay::setMargin(int l, int r, int t, int b)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    mCurrentState.margin[0] = l;
+    mCurrentState.margin[1] = r;
+    mCurrentState.margin[2] = t;
+    mCurrentState.margin[3] = b;
+    requestRefreshLocked();
+    return 0;
+}
+
+int DrmDisplay::getMargin(int *l, int *r, int *t, int *b)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    *l = mCurrentState.margin[0];
+    *r = mCurrentState.margin[1];
+    *t = mCurrentState.margin[2];
+    *b = mCurrentState.margin[3];
+    return 0;
+}
+
+int DrmDisplay::setPixelFormat(int32_t pixelFormat)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    mPixelFormat = pixelFormat;
+    requestRefreshLocked();
+    return 0;
+}
+
+int DrmDisplay::setDynamicRange(int32_t dynamicRange)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    mDynamicRange = dynamicRange;
     requestRefreshLocked();
     return 0;
 }
@@ -371,6 +525,8 @@ HWC2::Error DrmDisplay::setActiveConfig(int32_t config)
 
     const DrmMode& mode = mSupportedConfigs[config];
     mCurrentState.requestMode = std::make_unique<DrmMode>(mode);
+    mCurrentState.seamless = false;
+    mCurrentState.refreshRate = DrmMode::refreshRate(&mode);
     mActiveConfig = config;
     requestRefreshLocked();
 
@@ -391,8 +547,35 @@ HWC2::Error DrmDisplay::setActiveConfigWithConstraints(int32_t config, bool seam
         return HWC2::Error::BadConfig;
     }
 
+    std::vector<DisplayConfig> configs;
+    getDisplayConfigurations(&configs);
+
+    auto getDisplayConfigFn = [&](int32_t id) -> const DisplayConfig* {
+        for (int i = 0; i < configs.size(); ++i) {
+            if (configs[i].mId == id) {
+                return &configs[i];
+            }
+        }
+        return nullptr;
+    };
+
+    const DisplayConfig* current = getDisplayConfigFn(mActiveConfig);
+    const DisplayConfig* next = getDisplayConfigFn(config);
+
+    if (!current || !next) {
+        DLOGE("getDisplayConfigFn failed");
+        return HWC2::Error::BadConfig;
+    }
+
+    if (seamless && current->mConfigGroup != next->mConfigGroup) {
+        DLOGE("SeamlessNotAllowed with seamless = true");
+        return HWC2::Error::SeamlessNotAllowed;
+    }
+
     const DrmMode& mode = mSupportedConfigs[config];
     mCurrentState.requestMode = std::make_unique<DrmMode>(mode);
+    mCurrentState.seamless = true;
+    mCurrentState.refreshRate = DrmMode::refreshRate(&mode);
     mActiveConfig = config;
 
     int64_t now = systemTime(SYSTEM_TIME_MONOTONIC);
@@ -470,6 +653,34 @@ int32_t DrmDisplay::setPowerMode(int32_t mode)
         default:
             return HWC2_ERROR_UNSUPPORTED;
     };
+
+
+
+    /*AW_CODE;DroidBoostSpecial-2.1.12:experience:diplay-optimize(cpu-uclamp);jscese240829
+     * reference:sf-setpowemode-policy:ro.surface_flinger.uclamp.min */
+    static int kUclampMin =
+            property_get_int32("persist.vendor.hwc.uclamp.min",512);
+    struct sched_attr {
+        uint32_t size;
+        uint32_t sched_policy;
+        uint64_t sched_flags;
+        int32_t sched_nice;
+        uint32_t sched_priority;
+        uint64_t sched_runtime;
+        uint64_t sched_deadline;
+        uint64_t sched_period;
+        uint32_t sched_util_min;
+        uint32_t sched_util_max;
+    };
+    sched_attr attr = {};
+    attr.size = sizeof(attr);
+    attr.sched_flags = (SCHED_FLAG_KEEP_ALL | SCHED_FLAG_UTIL_CLAMP);
+    attr.sched_util_min = (mode == HWC2_POWER_MODE_ON)? kUclampMin:0;
+    attr.sched_util_max = 1024;
+    if (syscall(__NR_sched_setattr, 0, &attr, 0)) {
+        DLOGE("Couldn't set UCLAMP");
+    }
+    /*end*/
 
     mPowerMode = pm;
     DLOGI("DrmDisplay[%s] power mode: %s", mDeviceName.c_str(), HWC2::to_string(pm).c_str());
@@ -555,6 +766,37 @@ int DrmDisplay::setPostprocess(bool enabled)
     return mCompositor->setPostprocess(enabled);
 }
 
+int DrmDisplay::setSmartBacklight(bool enable)
+{
+    EventListener* handler = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mSmartBacklight = enable;
+        handler = mDisplayEventListener.lock().get();
+    }
+
+    if (handler)
+        handler->onRefresh();
+
+    return 0;
+}
+
+int DrmDisplay::setSmartBacklightDemo(bool enable)
+{
+    EventListener* handler = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mSmartBackligntDemoMode = enable;
+        mSmartBackligntDemoDirty = true;
+        handler = mDisplayEventListener.lock().get();
+    }
+
+    if (handler)
+        handler->onRefresh();
+
+    return 0;
+}
+
 void DrmDisplay::dump(std::string &out)
 {
     std::lock_guard<std::mutex> lock(mMutex);
@@ -571,6 +813,13 @@ void DrmDisplay::dump(std::string &out)
     out += StringPrintf("\tVsync state : %s\n", mVsyncEnabled.load() ? "Enable" : "Disable");
     out += StringPrintf("\tOutput state: %dx%d %d Hz\n", mCurrentState.xres, mCurrentState.yres,
                         mCurrentState.refreshRate);
+
+    out += StringPrintf("\tSupported configs:\n");
+    for (const auto& config : mSupportedConfigs)
+        out += StringPrintf("\t  %d %s\n", config.first, config.second.toString().c_str());
+
+    out += StringPrintf("\tMargin: l:%d r:%d t:%d b:%d\n", mCurrentState.margin[0],
+                        mCurrentState.margin[1], mCurrentState.margin[2], mCurrentState.margin[3]);
     out += StringPrintf("\tAndroid Color Transform [%d]:\n", mColorTransform);
     if (mColorTransform != HAL_COLOR_TRANSFORM_IDENTITY)
         out += ::sunxi::toString(mAndroidColorMatrix);

@@ -34,10 +34,21 @@
 #include <disputils.h>
 #include <hardware/gralloc.h>
 #include <hardware/sunxi_display2.h>
-#include <vendor/display/config/1.0/IDisplayConfig.h>
 #include <ui/GraphicBuffer.h>
 
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+#include <aidl/vendor/display/config/IDisplayConfig2.h>
+#include <aidlcommonsupport/NativeHandle.h>
+#include <android/binder_manager.h>
+using AidlDispConfig = aidl::vendor::display::config::IDisplayConfig2;
+using ::aidl::vendor::display::config::DrmConnectorInfo;
+using ::aidl::vendor::display::config::DrmModeInfo;
+#else
+#include <vendor/display/config/1.0/IDisplayConfig.h>
 using ::vendor::display::config::V1_0::IDisplayConfig;
+using ::vendor::display::config::V1_0::DrmConnectorInfo;
+using ::vendor::display::config::V1_0::DrmModeInfo;
+#endif
 
 namespace sunxi {
 
@@ -236,21 +247,95 @@ int Capture::doCapture(const char* path, int port, int /*w*/, int /*h*/)
 
 int Capture::doCapture(const char* path, int port, int w, int h)
 {
+
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+    std::string instance = std::string(AidlDispConfig::descriptor) + "/default";
+    std::shared_ptr<AidlDispConfig> service = AidlDispConfig::fromBinder(
+            ndk::SpAIBinder(AServiceManager_waitForService(instance.c_str())));
+    if (!service) {
+        fprintf(stderr, "can't get AIDL service IDisplayConfig2\n");
+        return -1;
+    }
+
+    if (w == 0 || h == 0) {
+        DrmConnectorInfo info;
+        auto status = service->getConnectorInfo(0, &info);
+        if (!status.isOk()) {
+            fprintf(stderr, "writeback failed, can not get connector info");
+            return -1;
+        }
+
+        for (unsigned int i = 0; i < info.supportedModes.size(); i++) {
+            const DrmModeInfo& mode = info.supportedModes[i];
+            if (mode.id == info.currentModeId) {
+                w = mode.hdisplay;
+                h = mode.vdisplay;
+                break;
+            }
+        }
+        if (w == 0 || h == 0) {
+            fprintf(stderr, "writeback failed, can not get connector info");
+            return -1;
+        }
+    }
+
+    android::sp<android::GraphicBuffer> writebackBuffer =
+            new android::GraphicBuffer(w, h, HAL_PIXEL_FORMAT_BGRA_8888,
+                                       GRALLOC_USAGE_HW_2D | GRALLOC_USAGE_SW_WRITE_OFTEN |
+                                               GRALLOC_USAGE_SW_READ_OFTEN);
+    int status = -1;
+    ::aidl::android::hardware::common::NativeHandle aidlBuffer =
+            ::android::dupToAidl(writebackBuffer->getNativeBuffer()->handle);
+    auto ipcstatus = service->writeback(mDispId, port, aidlBuffer, &status);
+    if (!ipcstatus.isOk()) {
+        fprintf(stderr, "writeback failed %s", ipcstatus.getDescription().c_str());
+        return -1;
+    }
+
+#else
     android::sp<IDisplayConfig> service = IDisplayConfig::getService();
     if (service == nullptr) {
         fprintf(stderr, "can't get IDisplayConfig service\n");
         return -1;
     }
 
-    w = (w == 0) ? 1200 : w; // TODO: get output mode info
-    h = (h == 0) ? 2000 : h; // TODO: get output mode info
+    if (w == 0 || h == 0) {
+        int err = 0;
+        DrmConnectorInfo info;
+        mDisplayConfig->getConnectorInfo(display,
+                                         [&](int32_t error, const DrmConnectorInfo& cinfo) {
+                                             err = error;
+                                             info = cinfo;
+                                         });
+        if (err != 0) {
+            fprintf(stderr, "writeback failed, can not get connector info");
+            return -1;
+        }
 
-    android::sp<android::GraphicBuffer> writebackBuffer = new android::GraphicBuffer(w, h,
-            HAL_PIXEL_FORMAT_BGRA_8888,
-            GRALLOC_USAGE_HW_2D | GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN);
+        for (unsigned int i = 0; i < info.supportedModes.size(); i++) {
+            const DrmModeInfo& mode = info.supportedModes[i];
+            if (mode.id == info.currentModeId) {
+                w = mode.hdisplay;
+                h = mode.vdisplay;
+                break;
+            }
+        }
+        if (w == 0 || h == 0) {
+            fprintf(stderr, "writeback failed, can not get connector info");
+            return -1;
+        }
+    }
+
+    android::sp<android::GraphicBuffer> writebackBuffer =
+            new android::GraphicBuffer(w, h, HAL_PIXEL_FORMAT_BGRA_8888,
+                                       GRALLOC_USAGE_HW_2D | GRALLOC_USAGE_SW_WRITE_OFTEN |
+                                               GRALLOC_USAGE_SW_READ_OFTEN);
 
     ::android::hardware::hidl_handle handle(writebackBuffer->getNativeBuffer()->handle);
-    if (service->writeback(mDispId, port, handle) == 0) {
+    int status = service->writeback(mDispId, port, handle);
+#endif
+
+    if (status == 0) {
         fprintf(stdout, "writeback success ...\n");
         void* rawdat;
         if (writebackBuffer->lock(GRALLOC_USAGE_SW_READ_OFTEN, &rawdat) != android::OK) {

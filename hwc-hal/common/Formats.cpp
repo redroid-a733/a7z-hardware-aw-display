@@ -67,7 +67,7 @@ int hal_format_plane_pitches(int format, int w, int h, const int (*align)[3], in
 
     if (index > 0) {
         w /= info->hsub;
-        h /= info->vsub;
+        /* h /= info->vsub; */
     }
 
     int lbytes = (w * info->bpp[index] / 8);

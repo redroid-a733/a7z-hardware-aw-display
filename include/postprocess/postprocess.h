@@ -46,6 +46,7 @@ public:
         hwc_rect_t crop;
         hwc_rect_t displayFrame;
         hwc_transform_t transform;
+        hwc_rect_t viewport;
     };
 
     struct Output {

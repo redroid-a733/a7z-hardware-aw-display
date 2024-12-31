@@ -18,10 +18,17 @@
 #include <stdio.h>
 #include <string.h>
 #include <android-base/macros.h>
+
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+#include <aidl/vendor/display/config/IDisplayConfig2.h>
+#include <android/binder_manager.h>
+using AidlDispConfig = aidl::vendor::display::config::IDisplayConfig2;
+#else
 #include <vendor/display/config/1.0/IDisplayConfig.h>
+using ::vendor::display::config::V1_0::IDisplayConfig;
+#endif
 
 extern int captureDisplayOutput(int disp, int port, int w, int h, const char* path);
-using ::vendor::display::config::V1_0::IDisplayConfig;
 
 struct logCategory {
     const char *tag;
@@ -38,6 +45,7 @@ static const struct logCategory kLogCategories[] = {
     { "perf",        "Perf debug message ",                  (1UL <<  8) },
     { "drm",         "DRM/KMS display backend message ",     (1UL <<  9) },
     { "postprocess", "DRM/KMS display backend message ",     (1UL << 10) },
+    { "vrr",         "DRM/KMS display backend message ",     (1UL << 12) },
 };
 
 static void listSupportedCategories()
@@ -93,6 +101,10 @@ static void showHelp(const char *cmd)
                     "          port-number: 0 - capture before dep data\n"
                     "                       1 - capture after dep data\n"
                     "          buffer-size: wxh (e.g. 1200x2000)\n"
+                    "  --inject <event> [-s <display>]\n"
+                    "          inject hotplug event for target display\n"
+                    "             event: 1 - hotplug in  event\n"
+                    "                    0 - hotplug out event\n"
                     "  --help  show this usage\n"
             );
 }
@@ -124,6 +136,9 @@ static int gCapturePort = 1; /* default capture after dep data */
 static int gCaptureSize[2] = {0, 0};
 
 static bool gRequestPerf = false;
+
+/* inject hotplug event request */
+static int gInjectEvent = -1;
 
 void parseDumpBufferParam(const char *arg)
 {
@@ -170,6 +185,7 @@ int main(int argc, char** argv)
             {"capture",    required_argument, nullptr, 'c' },
             {"port",       required_argument, nullptr, CAPTURE_PORT},
             {"perf",       no_argument, nullptr, 'p' },
+            {"inject",     required_argument, nullptr, 'i' },
             {nullptr,            0, nullptr,  0  }
         };
 
@@ -225,6 +241,9 @@ int main(int argc, char** argv)
             case 'p':
                 gRequestPerf = true;
                 break;
+            case 'i':
+                gInjectEvent = strtol(optarg, NULL, 0);
+                break;
             case 'l':
                 listSupportedCategories();
                 exit(0);
@@ -235,33 +254,60 @@ int main(int argc, char** argv)
         }
     }
 
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+    std::string instance = std::string(AidlDispConfig::descriptor) + "/default";
+    std::shared_ptr<AidlDispConfig> service = AidlDispConfig::fromBinder(
+            ndk::SpAIBinder(AServiceManager_waitForService(instance.c_str())));
+    if (!service) {
+        fprintf(stderr, "can't get AIDL service IDisplayConfig2\n");
+        exit(1);
+    }
+
+#define SET_DISPLAY_ARGS(_display, _cmd1, _cmd2, _data)                                     \
+    {                                                                                       \
+        int ret_ = 0;                                                                       \
+        const auto status_ = service->setDisplayArgs(_display, _cmd1, _cmd2, _data, &ret_); \
+        if (!status_.isOk()) {                                                              \
+            fprintf(stderr, "setDisplayArgs failed %s", status_.getDescription().c_str());  \
+        }                                                                                   \
+    }
+#else
     android::sp<IDisplayConfig> service = IDisplayConfig::getService();
     if (service == nullptr) {
         fprintf(stderr, "can't get IDisplayConfig service\n");
         exit(1);
     }
 
+#define SET_DISPLAY_ARGS(_display, _cmd1, _cmd2, _data)         \
+    {                                                           \
+        service->setDisplayArgs(_display, _cmd1, _cmd2, _data); \
+    }
+#endif
+
     if (gRequestLogTagEnable) {
-        service->setDisplayArgs(0, 0x0000DEAD, 0, gLogCategories);
+        SET_DISPLAY_ARGS(0, 0x0000DEAD, 0, gLogCategories);
     } else if (gRequestLogTagClear) {
-        service->setDisplayArgs(0, 0x0000DEAD, 0, 0);
+        SET_DISPLAY_ARGS(0, 0x0000DEAD, 0, 0);
     } else if (gRequestDump) {
         printDumpRequest();
-        service->setDisplayArgs(dumpArgs[0], 0x0010DEAD, dumpArgs[1], dumpArgs[2]);
+        SET_DISPLAY_ARGS(dumpArgs[0], 0x0010DEAD, dumpArgs[1], dumpArgs[2]);
     } else if (gRequestFreezeDisplayOutput) {
         printf("freeze dispaly output: dispaly=%d enable=%d\n", gTargetDisplay, gFreezeData);
-        service->setDisplayArgs(gTargetDisplay, 0x0020DEAD, 0, gFreezeData);
+        SET_DISPLAY_ARGS(gTargetDisplay, 0x0020DEAD, 0, gFreezeData);
     } else if (gRequestAutoswitch) {
         printf("composition autoswitch: dispaly=%d enable=%d\n", gTargetDisplay, gAutoswitchData);
-        service->setDisplayArgs(gTargetDisplay, 0x0020DEAD, 1, gAutoswitchData);
+        SET_DISPLAY_ARGS(gTargetDisplay, 0x0020DEAD, 1, gAutoswitchData);
     } else if (gRequestStrategy >= 0) {
         printf("request composition strategy: dispaly=%d strategy=%d\n", gTargetDisplay, gRequestStrategy);
-        service->setDisplayArgs(gTargetDisplay, 0x0020DEAD, 2, gRequestStrategy);
+        SET_DISPLAY_ARGS(gTargetDisplay, 0x0020DEAD, 2, gRequestStrategy);
+    } else if (gInjectEvent >= 0) {
+        printf("inject hotplug event: dispaly=%d event=%d\n", gTargetDisplay, gInjectEvent);
+        SET_DISPLAY_ARGS(gTargetDisplay, 0x0020DEAD, 3, gInjectEvent);
     } else if (gRequestCapture) {
         printf("capture hardware output: dispaly=%d port=%d\n", gTargetDisplay, gCapturePort);
         captureDisplayOutput(gTargetDisplay, gCapturePort, gCaptureSize[0], gCaptureSize[1], gCaptureOutputPath);
     } else if (gRequestPerf) {
-        service->setDisplayArgs(0, 0x0030DEAD, 0, 0);
+        SET_DISPLAY_ARGS(0, 0x0030DEAD, 0, 0);
     }
     return 0;
 }

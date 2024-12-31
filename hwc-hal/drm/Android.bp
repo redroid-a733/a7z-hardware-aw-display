@@ -38,7 +38,7 @@ cc_defaults {
         "hardware/aw/display/hwc-hal/rotator",
         "hardware/aw/gpu/include",
         "hardware/aw/gpu",
-        "hardware/aw/display/drmconfig-service/include",
+        "hardware/aw/display/drmconfig-service/aidl/include",
     ],
     //static_libs: ["libdrmhwc_utils"],
 
@@ -83,6 +83,7 @@ cc_library_static {
         "drmAtomicRequest.cpp",
 
         "drmDisplay.cpp",
+        "fakeDisplay.cpp",
         "drmDeviceFactory.cpp",
         "drmPowerManager.cpp",
         "drmWriteback.cpp",
@@ -107,6 +108,7 @@ cc_library_static {
         "sunxidisplayconfig_defaults",
         "libgralloc_headers_defaults",
         "libhwc3_platform_defaults",
+        "libhwc3_displayparam_defaults",
     ],
 }
 

@@ -30,43 +30,43 @@ public:
     EventQueue() = default;
 
     class Event;
-    void enqueueEvent(const Event& event);
-    Event waitForEvent();
+    void enqueueEvent(Event* event);
+    Event* waitForEvent();
 
     class Event {
     public:
         enum {
             DEVICE_CHANGED = 1,
+            THREAD_TASK = 2,
         };
-        int mEvent;
+        int mEvent{0};
         std::vector<ConnectedInfo> mConnectedInfo;
-
         Event() = default;
     };
 
 private:
-    std::queue<Event> mEvents;
+    std::queue<Event*> mEvents;
     mutable std::mutex mMutex;
     mutable std::condition_variable mCondition;
 };
 
 using Event = DeviceManager::EventQueue::Event;
 
-void DeviceManager::EventQueue::enqueueEvent(const Event& event)
+void DeviceManager::EventQueue::enqueueEvent(Event* event)
 {
     std::unique_lock<std::mutex> lock(mMutex);
     mEvents.emplace(event);
     mCondition.notify_all();
-    DLOGD("enqueueEvent: event %d", event.mEvent);
+    DLOGD("enqueueEvent: event %d", event->mEvent);
 }
 
-Event DeviceManager::EventQueue::waitForEvent()
+Event* DeviceManager::EventQueue::waitForEvent()
 {
     std::unique_lock<std::mutex> lock(mMutex);
     if (mEvents.empty())
         mCondition.wait(lock);
 
-    Event event = mEvents.front();
+    Event* event = mEvents.front();
     mEvents.pop();
     return event;
 }
@@ -91,7 +91,7 @@ void DeviceManager::startEventThread()
 void DeviceManager::stopEventThread()
 {
     mRunning.store(false);
-    mEventQueue->enqueueEvent(EventQueue::Event());
+    mEventQueue->enqueueEvent(new EventQueue::Event());
     mEventThread.join();
 }
 
@@ -102,9 +102,9 @@ void DeviceManager::registerHotplugCallback(HotplugCallback cb)
 
 void DeviceManager::onDeviceChanged(std::vector<ConnectedInfo>& cinfo)
 {
-    EventQueue::Event event;
-    event.mEvent = EventQueue::EventQueue::Event::DEVICE_CHANGED;
-    event.mConnectedInfo = cinfo;
+    EventQueue::Event* event = new EventQueue::Event();
+    event->mEvent = EventQueue::EventQueue::Event::DEVICE_CHANGED;
+    event->mConnectedInfo = cinfo;
     mEventQueue->enqueueEvent(event);
 }
 
@@ -212,6 +212,36 @@ void DeviceManager::deviceChangedEventProcess(std::vector<ConnectedInfo>& cinfo)
 #endif
 }
 
+int DeviceManager::plugoutDisplay(int32_t displayId)
+{
+    {
+        std::unique_lock<std::mutex> lock(mDisplayLock);
+
+        if (displayId == HWC_DISPLAY_PRIMARY) {
+            DLOGW("primary display NOT support hotplug out !");
+            return -EINVAL;
+        } else if (mLogicalDisplays.count(displayId) == 0) {
+            DLOGW("Display.%d is not plugin!", displayId);
+            return -ENODEV;
+        }
+
+        std::shared_ptr<DeviceBase> device = mLogicalDisplays[displayId];
+        device->setValidOutput(true);
+        mLogicalDisplays.erase(displayId);
+    }
+
+    // notify SurfaceFlinger to plugout this display
+    mHotplugCallback(displayId, false);
+
+    // double check if the display had been destroy or not
+    std::unique_lock<std::mutex> lock(mDisplayLock);
+    if (mDeviceHubs.count(displayId)) {
+        DLOGW("Display.%d is not plugout yet!", displayId);
+    }
+
+    return 0;
+}
+
 void DeviceManager::populateDeviceHub(std::unique_lock<std::mutex>& lock,
         std::vector<ConnectedInfo>& cinfo)
 {
@@ -255,19 +285,46 @@ bool DeviceManager::onPerValidateDisplay(int32_t id)
     return swapflag;
 }
 
+class ThreadTaskEvent : public DeviceManager::EventQueue::Event {
+public:
+    ThreadTaskEvent(ThreadTask_t task) {
+        mTask = std::move(task);
+        mEvent = DeviceManager::EventQueue::Event::THREAD_TASK;
+    }
+
+    void run() { mTask(); }
+
+public:
+    ThreadTask_t mTask;
+};
+
+void DeviceManager::postTask(ThreadTask_t task)
+{
+    ThreadTaskEvent* event = new ThreadTaskEvent(std::move(task));
+    mEventQueue->enqueueEvent(event);
+}
+
 void DeviceManager::threadLoop()
 {
     DLOGI("EventThread start");
     while (mRunning.load()) {
-        Event event = mEventQueue->waitForEvent();
+        Event* event = mEventQueue->waitForEvent();
 
-        switch (event.mEvent) {
+        switch (event->mEvent) {
         case Event::DEVICE_CHANGED:
-            deviceChangedEventProcess(event.mConnectedInfo);
+            deviceChangedEventProcess(event->mConnectedInfo);
+            break;
+        case Event::THREAD_TASK:
+            {
+                ThreadTaskEvent* taskevent = static_cast<ThreadTaskEvent*>(event);
+                taskevent->run();
+            }
             break;
         default:
-            DLOGW("Not handle device event(%d)", event.mEvent);
+            DLOGW("Not handle device event(%d)", event->mEvent);
             break;
         }
+
+        delete event;
     }
 }

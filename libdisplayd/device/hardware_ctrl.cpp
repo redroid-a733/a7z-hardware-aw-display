@@ -88,6 +88,21 @@ int HardwareCtrl::setDeviceConfig(struct disp_device_config *config)
     return dispioctl(DISP_DEVICE_SET_CONFIG, (unsigned long)config);
 }
 
+int HardwareCtrl::getDeviceFps()
+{
+    return dispioctl(DISP_DEVICE_GET_FPS, (unsigned long)0);
+}
+
+int HardwareCtrl::getDeviceOutputWidth()
+{
+    return dispioctl(DISP_GET_SCN_WIDTH, (unsigned long)0);
+}
+
+int HardwareCtrl::getDeviceOutputHeight()
+{
+    return dispioctl(DISP_GET_SCN_HEIGHT, (unsigned long)0);
+}
+
 int HardwareCtrl::dispioctl(int request, unsigned long arg1,
                             unsigned long arg2, unsigned long arg3) const
 {

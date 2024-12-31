@@ -43,6 +43,8 @@ public:
         int height;
         int dpix;
         int dpiy;
+        int configGroup;
+        int vsyncPeriodNanos;
         /* refreshRate in Hz */
         int refreshRate;
         int maxLuminance;
@@ -54,6 +56,7 @@ public:
     virtual const char* name() = 0;
     virtual const Config& getDefaultConfig() = 0;
     virtual int getRefreshRate() = 0;
+    virtual int getActiveConfig() = 0;
 
     virtual void prepare(CompositionContext *ctx) = 0;
     virtual void commit(CompositionContext *ctx)  = 0;
@@ -80,6 +83,8 @@ public:
     virtual bool getValidOutput() const = 0;
 
     virtual int getDisplayConfigurations(std::vector<DisplayConfig>* out);
+    virtual int getLegacyDisplayConfigs(std::vector<Config>* out) = 0;
+    virtual int getCurrentDisplayConfiguration(DisplayConfig* out) = 0;
 };
 
 } // namespace sunxi

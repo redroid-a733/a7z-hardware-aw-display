@@ -29,7 +29,7 @@ DrmHwcProxy::DrmHwcProxy(DrmDeviceFactory& factory)
 
 int DrmHwcProxy::setDebugArgs(int display, int cmd, int arg0, int arg1)
 {
-    DLOGD("setDebugArgs: display.%d, cmd%d, arg0=%d, arg1=%d", display, cmd, arg0, arg1);
+    DLOGD("setDebugArgs: display.%d, cmd=%d, arg0=%d, arg1=%d", display, cmd, arg0, arg1);
     switch (cmd) {
         case HWCDEBUG_LOG_TAG:
             DLOGI("tag=%08x", arg1);
@@ -63,6 +63,10 @@ void DrmHwcProxy::notifyVendorDebugRequest(int display, int tag, int data)
             break;
         case SET_COMPOSITION_STRATEGY:
             mDevicePool.setCompositionStrategy(display, data);
+            break;
+        case HOTPLUG_EVENT_INJECT:
+            // data: connect event, 1 - plugin, 0 - plugout
+            mDevicePool.hotplugEventInject(display, data);
             break;
         default:
             DLOGW("unknow vendor debug request: %d", tag);
@@ -108,8 +112,17 @@ int DrmHwcProxy::setPostprocess(int display, bool enabled)
  */
 int DrmHwcProxy::setWhitePoint(int display, hwc_color_t whitepoint)
 {
-    DLOGD("+++ setWhitePoint");
     return mDevicePool.setWhitePoint(display, whitepoint);
+}
+
+int DrmHwcProxy::setSmartBacklight(int display, bool enabled)
+{
+    return mDevicePool.setSmartBacklight(display, enabled);
+}
+
+int DrmHwcProxy::setSmartBacklightDemo(int display, bool enabled)
+{
+    return mDevicePool.setSmartBacklightDemo(display, enabled);
 }
 
 int DrmHwcProxy::getPipelineInfo(int display, DrmPipeline::Info* info)
@@ -144,6 +157,99 @@ int DrmHwcProxy::writeback(int display, buffer_handle_t outbuf, int* fence)
 int DrmHwcProxy::setMode(int display, uint32_t modeBlobId, const drmModeModeInfoPtr timing)
 {
     return mDevicePool.setMode(display, modeBlobId, timing);
+}
+
+int DrmHwcProxy::setMargin(int display, int l, int r, int t, int b)
+{
+    return mDevicePool.setDeviceOutputMargin(display, l, r, t, b);
+}
+
+int DrmHwcProxy::getMargin(int display, int *l, int *r, int *t, int *b)
+{
+    return mDevicePool.getDeviceOutputMargin(display, l, r, t, b);
+}
+
+int DrmHwcProxy::getPixelFormatBitMasks(int display, std::map<std::string, uint64_t>& bitmask)
+{
+    int ret;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            ret = device->pipeline().connector()->getPixelFormatBitMasks(bitmask);
+        }
+    });
+    return ret;
+}
+
+int DrmHwcProxy::getSupportedPixelFormats(int display)
+{
+    int supportedPixelFormats = 0;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            supportedPixelFormats = device->pipeline().connector()->getSupportedPixelFormats();
+        }
+    });
+    return supportedPixelFormats;
+}
+
+int DrmHwcProxy::getPixelFormat(int display)
+{
+    int pixelFormat = 0;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            pixelFormat = device->pipeline().connector()->getPixelFormat();
+        }
+    });
+    return pixelFormat;
+}
+
+int DrmHwcProxy::setPixelFormat(int display, int pixelFormat)
+{
+    return mDevicePool.setPixelFormat(display, pixelFormat);
+}
+
+int DrmHwcProxy::getDynamicRangeBitMasks(int display, std::map<std::string, uint64_t>& bitmask)
+{
+    int ret;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            ret = device->pipeline().connector()->getDynamicRangeBitMasks(bitmask);
+        }
+    });
+    return ret;
+}
+
+int DrmHwcProxy::getSupportedDynamicRange(int display)
+{
+    int dynamicRangeSupported = 0;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            dynamicRangeSupported = device->pipeline().connector()->getSupportedDynamicRange();
+        }
+    });
+    return dynamicRangeSupported;
+}
+
+int DrmHwcProxy::getDynamicRange(int display)
+{
+    int dynamicRange = 0;
+    mDevicePool.traverseDevices([&](int32_t id, DrmDisplay* device) {
+        if (id == display) {
+            dynamicRange = device->pipeline().connector()->getDynamicRange();
+        }
+    });
+    return dynamicRange;
+}
+
+int DrmHwcProxy::setDynamicRange(int display, int dynamicRange)
+{
+    return mDevicePool.setDynamicRange(display, dynamicRange);
+}
+
+int DrmHwcProxy::forceRepluginExternalDisplay(void)
+{
+    mDevicePool.hotplugEventInject(1, 0);
+    mDevicePool.hotplugEventInject(1, 1);
+    return 0;
 }
 
 } // namespace sunxi

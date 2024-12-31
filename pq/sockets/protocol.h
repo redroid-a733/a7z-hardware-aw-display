@@ -63,6 +63,7 @@ enum {
     SNR_CTRL = 25,
     ASU_CTRL = 26,
     LCD_PARAM_UPDATE = 27,
+    DLC_CTRL = 28,
     CDC_FCM_CTRL = 191,
 };
 

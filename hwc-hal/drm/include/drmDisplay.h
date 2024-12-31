@@ -35,7 +35,7 @@ class Compositor;
 class DrmDisplay : public DeviceBase, drmVsyncThread::EventHandler
 {
 public:
-    DrmDisplay(std::string name, DrmPipeline* pipe, const Config& config);
+    DrmDisplay(std::string name, std::shared_ptr<DrmPipeline>& pipe, const Config& config);
    ~DrmDisplay();
 
     // DeviceBase impl
@@ -43,6 +43,7 @@ public:
     const Config& getDefaultConfig() override;
     int getDisplayConfigurations(std::vector<DisplayConfig>* out) override;
     int getRefreshRate() override;
+    int getActiveConfig() override;
     void prepare(CompositionContext* ctx) override;
     void commit(CompositionContext* ctx) override;
     int32_t setPowerMode(int32_t mode) override;
@@ -58,14 +59,14 @@ public:
     void onVsync(DisplayToken token, int64_t timestamp) override;
 
     bool supportExplicitFence() const { return true; }
-    const DrmPipeline& pipeline() const { return *mDisplayPipeline; }
+    const DrmPipeline& pipeline() const { return *(mDisplayPipeline.get()); }
 
     void setCompositionStrategy(int strategy);
 
     void setValidOutput(bool active) override { mValidOutput = active; }
     bool getValidOutput() const override { return mValidOutput; }
 
-    void setPipeline(DrmPipeline* pipeline);
+    void setPipeline(std::shared_ptr<DrmPipeline>& pipeline);
 
     int freezeOuput(bool freeze);
     void setForceClientCompositionOnFreezed(bool enable);
@@ -80,17 +81,30 @@ public:
     int setWritebackReq(DrmWriteback::Request* wb);
     int setPostprocess(bool enabled);
     int setWhitePoint(hwc_color_t whitepoint);
+    int setSmartBacklight(bool enabled);
+    int setSmartBacklightDemo(bool enable);
+    int setMargin(int l, int r, int t, int b);
+    int getMargin(int *l, int *r, int *t, int *b);
+    int setPixelFormat(int32_t pixelFormat);
+    int setDynamicRange(int32_t dynamicRange);
+
+    // support VRR in aidl composer3 v2 interface
+    int getLegacyDisplayConfigs(std::vector<Config>* out) override;
+    int getCurrentDisplayConfiguration(DisplayConfig* out) override;
 
 private:
     void latchOutputState();
     void setVsyncEnabledInternal(bool enabled);
     void requestRefreshLocked();
     void commitInternal(CompositionContext* ctx);
+    void initColorMatrixToIdentity();
     void updateColorMatrix();
     bool whitepointTransform() const;
 
+    void initDisplayConfigs();
+
 private:
-    DrmPipeline* mDisplayPipeline;
+    std::shared_ptr<DrmPipeline> mDisplayPipeline;
     std::unique_ptr<DrmPipeline::AtomicCommitArgs> mCommitedState;
     std::unique_ptr<DrmPipeline::AtomicCommitArgs> mPreparedState;
     /*
@@ -120,13 +134,15 @@ private:
     hwc2_power_mode_t mPowerMode;
 
     struct OutputState {
-        DrmPipeline* pipeline;
+        std::shared_ptr<DrmPipeline> pipeline;
         int xres {1};
         int yres {1};
         int refreshRate {60};
+        int margin[4];
 
         // new mode request
         std::unique_ptr<DrmMode> requestMode;
+        bool seamless = false;
         OutputState& operator=(OutputState& rhs);
     };
     OutputState mCurrentState;
@@ -143,19 +159,25 @@ private:
      *               mColorMatrix = mAndroidColorMatrix * mWhitePointAdjustMatrix
      */
     ColorMatrix mAndroidColorMatrix;
-    bool mColorTransformDirty;
+    bool mColorTransformDirty{false};
     float mColorMatrix[16];
     hwc_color_t mWhitePoint{255, 255, 255, 255};
     std::optional<ColorEnhance> mColorEnhance;
+    std::optional<uint32_t> mSmartBacklight;
 
     bool mDemoMode;
     bool mDemoDirty;
+    bool mSmartBackligntDemoMode;
+    bool mSmartBackligntDemoDirty;
 
     int mGammaLutSize;
     std::unique_ptr<drm_color_lut> mGammaLut;
 
     // writeback request
     std::optional<DrmWriteback::Request*> mWritebackRequest;
+
+    std::optional<int32_t> mPixelFormat;
+    std::optional<int32_t> mDynamicRange;
 };
 
 } // namespace sunxi

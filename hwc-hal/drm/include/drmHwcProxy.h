@@ -40,6 +40,8 @@ public:
     int setGammaLut(int display, drm_color_lut* lut, int size);
     int setPostprocess(int display, bool enabled);
     int setWhitePoint(int display, hwc_color_t whitepoint);
+    int setSmartBacklight(int display, bool enabled);
+    int setSmartBacklightDemo(int display, bool enabled);
 
     // Get drm pipeline info: crtc & connector & planes
     int getPipelineInfo(int display, DrmPipeline::Info* info);
@@ -47,6 +49,17 @@ public:
     int setMode(int display, uint32_t modeBlobId, const drmModeModeInfoPtr timing);
 
     int writeback(int display, buffer_handle_t outbuf, int* fence);
+    int setMargin(int display, int l, int r, int t, int b);
+    int getMargin(int display, int *l, int *r, int *t, int *b);
+    int getPixelFormatBitMasks(int display, std::map<std::string, uint64_t>& bitmask);
+    int getSupportedPixelFormats(int display);
+    int getPixelFormat(int display);
+    int setPixelFormat(int display, int pixelFormat);
+    int getDynamicRangeBitMasks(int display, std::map<std::string, uint64_t>& bitmask);
+    int getSupportedDynamicRange(int display);
+    int getDynamicRange(int display);
+    int setDynamicRange(int display, int dynamicRange);
+    int forceRepluginExternalDisplay(void);
 
 private:
     void notifyVendorDebugRequest(int display, int tag, int data);

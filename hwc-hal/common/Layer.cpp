@@ -213,6 +213,33 @@ bool isYuvFormat(const std::shared_ptr<Layer>& layer)
     }
 }
 
+bool isNonPremultedFormat(const std::shared_ptr<Layer>& layer)
+{
+    if (layer->bufferHandle() == 0)
+        return false;
+
+    const private_handle_t *handle =
+        reinterpret_cast<const private_handle_t *>(layer->bufferHandle());
+    switch (handle->format) {
+    case HAL_PIXEL_FORMAT_YV12:
+    case HAL_PIXEL_FORMAT_YCrCb_420_SP:
+    case HAL_PIXEL_FORMAT_AW_NV12:
+    case HAL_PIXEL_FORMAT_AW_YV12_10bit:
+    case HAL_PIXEL_FORMAT_AW_I420_10bit:
+    case HAL_PIXEL_FORMAT_AW_NV21_10bit:
+    case HAL_PIXEL_FORMAT_AW_NV12_10bit:
+    case HAL_PIXEL_FORMAT_AW_P010_UV:
+    case HAL_PIXEL_FORMAT_AW_P010_VU:
+    case HAL_PIXEL_FORMAT_RGB_888:
+    case HAL_PIXEL_FORMAT_RGB_565:
+    case HAL_PIXEL_FORMAT_RGBX_8888:
+    case HAL_PIXEL_FORMAT_BGRX_8888:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool isSkipLayer(const std::shared_ptr<Layer>& layer)
 {
     if (layer->compositionFromSurfaceFlinger() == HWC2::Composition::Client)
@@ -338,6 +365,13 @@ size_t computeLayerMemoryFootprint(const std::shared_ptr<Layer>& layer, const Sc
 #define fourcc_mod_get_vendor(modifier) (((modifier) >> 56) & 0xff)
 #define fourcc_mod_is_vendor(modifier, vendor) (fourcc_mod_get_vendor(modifier) == vendor)
 
+static int BitMaskCount(uint64_t mask)
+{
+    unsigned int count = 0;
+    for (; mask; ++count) mask &= (mask - 1);
+    return count;
+}
+
 void Layer::updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureMask fixed)
 {
     uint64_t modifier = 0;
@@ -354,11 +388,19 @@ void Layer::updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureMask f
 
         layer->mRequestFeature = ePlaneFeatureAlpha | fixed;
         if ( isYuvFormat(layer)) layer->mRequestFeature |= ePlaneFeatureVideo;
-        if (isAfbcBuffer(layer)) layer->mRequestFeature |= ePlaneFeatureAFBD;
+        if (isAfbcBuffer(layer)) {
+            layer->mRequestFeature |= ePlaneFeatureAFBD;
+            if (isYuvFormat(layer) && layer->transform() != HWC2::Transform::None)
+                layer->mRequestFeature |= ePlaneFeatureAFBD_ROT;
+        }
 
         if (fourcc_mod_is_vendor(modifier, DRM_FORMAT_MOD_VENDOR_PVR) &&
                 (modifier & DRM_FORMAT_RESERVED)) {
             layer->mRequestFeature |= ePlaneFeatureTFBD;
+        }
+
+        if (BitMaskCount(layer->mRequestFeature & COMPRESS_MASK) > 1) {
+            LOG_ALWAYS_FATAL("invalid compressed buffer mask: 0x%" PRIx64, layer->mRequestFeature);
         }
     }
 }

@@ -19,6 +19,8 @@
 #define _SUNXI_DRM_HELPER_H_
 
 #include <drm_fourcc.h>
+#include <sunxi_drm.h>
+#include <atomic>
 #include <string>
 
 #define DRM_FORMAT_MOD_VENDOR_PVR 0x92
@@ -27,6 +29,27 @@
 
 namespace sunxi {
 
+/*
+ * helper class to record the drm component usage state.
+ */
+class Usage {
+public:
+    void attach() { mState.store(ATTACH); }
+    void detach() { mState.store(DETACH); }
+    bool busy() const { return mState.load() == ATTACH; }
+
+    void removing() { mState.store(REMOVING); }
+
+    enum {
+        DETACH   = 0,
+        ATTACH   = 1,
+        REMOVING = 2,
+    };
+
+private:
+    std::atomic<int> mState{DETACH};
+};
+
 uint32_t toDRMFourcc(int format);
 bool drmFormatFilter(int format);
 std::string fourccToString(uint32_t fourcc);
@@ -34,6 +57,12 @@ std::string fourccToString(uint32_t fourcc);
 const char* drmConnectorName(unsigned int type);
 const char* drmConnectionName(unsigned int status);
 const char* drmEncoderName(unsigned int type);
+
+std::string crtcFeatureToString(const de_disp_feature& feature);
+
+unsigned int drmColorSpaceType(unsigned int type);
+unsigned int drmColorRangeType(unsigned int type);
+unsigned int drmTransferType(unsigned int type);
 
 } // namespace sunxi
 

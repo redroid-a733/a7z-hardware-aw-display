@@ -23,6 +23,8 @@
 #include <xf86drmMode.h>
 
 #include "Debug.h"
+#include "drmHelper.h"
+#include "sunxi_drm_defs.h"
 
 namespace sunxi {
 
@@ -160,6 +162,95 @@ std::string fourccToString(uint32_t fourcc)
     char tmp[8];
     snprintf(tmp, 8, " %c%c%c%c", fourcc, fourcc >> 8, fourcc >> 16, fourcc >> 24);
     return std::string{tmp};
+}
+
+std::string crtcFeatureToString(const de_disp_feature& feature)
+{
+    static const struct type_name de_feature_names[] = {
+        {(1 << 0), "DEBAND"},
+        {(1 << 1), "FMT"},
+        {(1 << 2), "DITHER"},
+        {(1 << 3), "SMBL"},
+        {(1 << 4), "KSC"},
+        {(1 << 5), "CRC"},
+    };
+
+    std::string str("DE.");
+    str.append(std::to_string(feature.hw_id));
+    for (size_t i = 0; i < ARRAY_SIZE(de_feature_names); ++i) {
+        if (feature.support.v & (de_feature_names[i].type))
+            str.append(" ").append(de_feature_names[i].name);
+    }
+    if (feature.feat.share_scaler)
+        str.append(" ").append("SHARE-SCALER");
+
+    return str;
+}
+
+struct hal_dataspace {
+    unsigned int hal_type;
+    unsigned int drm_type;
+};
+
+static unsigned int util_lookup_dataspace_type(
+        unsigned int type, const struct hal_dataspace* table, unsigned int count)
+{
+    unsigned int i;
+
+    for (i = 0; i < count; i++)
+        if (table[i].hal_type == type)
+            return table[i].drm_type;
+
+    return table[0].drm_type;
+}
+
+static const struct hal_dataspace standard_type[] = {
+        {HAL_DATASPACE_STANDARD_UNSPECIFIED, DE_COLOR_SPACE_BT709},
+        {HAL_DATASPACE_STANDARD_BT709, DE_COLOR_SPACE_BT709},
+        {HAL_DATASPACE_STANDARD_BT601_625, DE_COLOR_SPACE_BT470BG},
+        {HAL_DATASPACE_STANDARD_BT601_625_UNADJUSTED, DE_COLOR_SPACE_BT470BG},
+        {HAL_DATASPACE_STANDARD_BT601_525, DE_COLOR_SPACE_BT601},
+        {HAL_DATASPACE_STANDARD_BT601_525_UNADJUSTED, DE_COLOR_SPACE_BT601},
+        {HAL_DATASPACE_STANDARD_BT2020, DE_COLOR_SPACE_BT2020NC},
+        {HAL_DATASPACE_STANDARD_BT2020_CONSTANT_LUMINANCE, DE_COLOR_SPACE_BT2020C},
+        {HAL_DATASPACE_STANDARD_BT470M, DE_COLOR_SPACE_FCC},
+        {HAL_DATASPACE_STANDARD_FILM, DE_COLOR_SPACE_BT709},
+        {HAL_DATASPACE_STANDARD_DCI_P3, DE_COLOR_SPACE_BT709},
+        {HAL_DATASPACE_STANDARD_ADOBE_RGB, DE_COLOR_SPACE_BT709},
+};
+
+static const struct hal_dataspace range_type[] = {
+        {HAL_DATASPACE_RANGE_UNSPECIFIED, DE_COLOR_RANGE_DEFAULT},
+        {HAL_DATASPACE_RANGE_FULL, DE_COLOR_RANGE_0_255},
+        {HAL_DATASPACE_RANGE_LIMITED, DE_COLOR_RANGE_16_235},
+        {HAL_DATASPACE_RANGE_EXTENDED, DE_COLOR_RANGE_16_235},
+};
+
+static const struct hal_dataspace transfer_type[] = {
+        {HAL_DATASPACE_TRANSFER_UNSPECIFIED, DE_EOTF_UNDEF},
+        {HAL_DATASPACE_TRANSFER_LINEAR, DE_EOTF_LINEAR},
+        {HAL_DATASPACE_TRANSFER_SRGB, DE_EOTF_IEC61966_2_1},
+        {HAL_DATASPACE_TRANSFER_SMPTE_170M, DE_EOTF_BT601},
+        {HAL_DATASPACE_TRANSFER_GAMMA2_2, DE_EOTF_GAMMA22},
+        {HAL_DATASPACE_TRANSFER_GAMMA2_6, DE_EOTF_GAMMA28},
+        {HAL_DATASPACE_TRANSFER_GAMMA2_8, DE_EOTF_GAMMA28},
+        {HAL_DATASPACE_TRANSFER_ST2084, DE_EOTF_SMPTE2084},
+        {HAL_DATASPACE_TRANSFER_HLG, DE_EOTF_ARIB_STD_B67},
+};
+
+unsigned int drmColorSpaceType(unsigned int type)
+{
+    return util_lookup_dataspace_type(type, standard_type, ARRAY_SIZE(standard_type));
+}
+
+unsigned int drmColorRangeType(unsigned int type)
+{
+    return util_lookup_dataspace_type(type, range_type, ARRAY_SIZE(range_type));
+}
+
+unsigned int drmTransferType(unsigned int type)
+{
+    return util_lookup_dataspace_type(type, transfer_type, ARRAY_SIZE(transfer_type));
 }
 
 } // namespace sunxi

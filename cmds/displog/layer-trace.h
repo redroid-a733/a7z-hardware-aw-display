@@ -34,6 +34,7 @@ public:
 private:
     std::thread mThread;
     std::atomic<bool> mTraceStop{false};
+    std::string mDumpPath;
     std::string mOutputDirectory;
 };
 

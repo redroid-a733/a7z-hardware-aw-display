@@ -160,6 +160,13 @@ int VendorServiceAdapter::setDisplayArgs(int display, int cmd1, int cmd2, int da
     return 0;
 }
 
+int VendorServiceAdapter::setPostprocess(int display, int enable)
+{
+    DLOGD("display%d enable: %d", display, enable);
+    mInterface->setPostprocess(display, enable);
+    return 0;
+}
+
 #define FREEZE_OUTPUT (0)
 #define AUTOSWITCH_COMPOSITION (1)
 #define SET_COMPOSITION_STRATEGY (2)
@@ -284,6 +291,25 @@ int VendorServiceAdapter::setOutputMode(int display, int type, int mode)
         return mInterface->setDeviceOutputInfo(
                 display, device->xres, device->yres, device->refreshRate);
     }
+    return 0;
+}
+
+int VendorServiceAdapter::setOutputInfo(int display, int xres, int yres, int refreshRate)
+{
+    std::lock_guard<std::mutex> lock(mInterfaceMutex);
+    if (!mInterface)
+        return 0;
+
+    if (mDeviceList.count(display)) {
+        std::unique_ptr<DeviceInfo>& device = mDeviceList[display];
+        device->xres = xres;
+        device->yres = yres;
+        device->refreshRate = refreshRate;
+
+        return mInterface->setDeviceOutputInfo(
+                display, device->xres, device->yres, device->refreshRate);
+    }
+
     return 0;
 }
 

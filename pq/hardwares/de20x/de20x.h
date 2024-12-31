@@ -45,9 +45,9 @@ int de20x_set_fcm(const char *data, int size);
 int de20x_get_fcm(char *data, int size);
 int de20x_init_fcm_hardware_table(const char *data, int size);
 
-int de30x_get_cdc_packet_index(const char *data, int size);
-int de30x_set_cdc(const char *data, int size);
-int de30x_get_cdc(char *data, int size);
+int de20x_get_cdc_packet_index(const char *data, int size);
+int de20x_set_cdc(const char *data, int size);
+int de20x_get_cdc(char *data, int size);
 
 int de30x_set_fce_be(const char *data, int size);
 int de30x_get_fce_be(char *data, int size);

@@ -24,10 +24,11 @@
 #include "Debug.h"
 #include "drmDeviceFactory.h"
 #include "drmDisplay.h"
+#include "fakeDisplay.h"
 #include "drmHelper.h"
 #include "drmHwcProxy.h"
 #include "drmPipeline.h"
-#include "drmconfig-service.h"
+#include "displayconfig-service.h"
 #include "utils/Errors.h"
 
 namespace sunxi {
@@ -48,8 +49,6 @@ DrmDeviceFactory::~DrmDeviceFactory()
 
 int32_t DrmDeviceFactory::publicVendorService()
 {
-    std::unique_lock<std::mutex> lock(mDeviceMutex);
-
     // public vendor hidl service
     mComposerProxy = std::make_unique<DrmHwcProxy>(*this);
     DrmConfigService::getService()->setComposer(mComposerProxy.get());
@@ -81,8 +80,6 @@ int DrmDeviceFactory::bringupDevices()
         return -1;
     }
 
-    mDisplayPipelines = mMaster->getAvailablePipelines();
-
     // init hotplug event thread
     mEventListener = std::make_unique<HotplugEventListener>(*this);
     mDrmEventThread = std::make_unique<DrmEventThread>(*(mMaster.get()));
@@ -97,10 +94,10 @@ void DrmDeviceFactory::onHotplug(uint64_t timestamp_us)
 {
     DLOGI("timestamp_us=%" PRIu64, timestamp_us);
     mMaster->updatePipelines();
-    updateDisplays();
+    scheduleDisplayUpdate();
 }
 
-std::shared_ptr<DrmDisplay> DrmDeviceFactory::createDisplay(DrmPipeline* pipeline)
+std::shared_ptr<DrmDisplay> DrmDeviceFactory::createDisplay(std::shared_ptr<DrmPipeline>& pipeline)
 {
     if (pipeline->initBootstrpMode() != android::OK) {
         DLOGE("bootstrap mode init failed !");
@@ -113,8 +110,9 @@ std::shared_ptr<DrmDisplay> DrmDeviceFactory::createDisplay(DrmPipeline* pipelin
             .configId = 0,
             .width = static_cast<int>(info.width),
             .height = static_cast<int>(info.height),
-            .dpix = 240 * 1000,
-            .dpiy = 230 * 1000,
+            .dpix = info.physicalWidth ? static_cast<int>((info.width * 25.4) / info.physicalWidth) * 1000 : 240 * 1000,
+            .dpiy = info.physicalHeight ? static_cast<int>((info.height * 25.4) / info.physicalHeight) * 1000 : 230 * 1000,
+            .vsyncPeriodNanos = static_cast<int>(1000000000ULL / info.refreshRate),
             .refreshRate = static_cast<int>(info.refreshRate),
     };
 
@@ -131,10 +129,47 @@ std::shared_ptr<DrmDisplay> DrmDeviceFactory::createDisplay(DrmPipeline* pipelin
 
     /* init physical output size and refreshRate */
     display->setOutput(info.width, info.height, info.refreshRate);
-    display->setActive(true);
+    display->setMargin(100, 100, 100, 100);
+
+    /*
+     * Aim at hotplug cable, should not enable indemidiatly before we tap
+     * "mirror" button to set Display Power Mode to active and show layer,
+     * otherwise might cause such sence: audio output play already without
+     * video output before we tap "mirror" button.
+     *
+     * TODO: HDMI might also need to do it later.
+     */
+    if (strcmp(drmConnectorName(info.connectorType), "DP") == 0) {
+        DLOGD("display %p %s bind with %s, skip setActive", display.get(), display->name(), drmConnectorName(info.connectorType));
+    } else  {
+        display->setActive(true);
+    }
+
 
     if (pipeline->connector()->internal())
         display->setForceClientCompositionOnFreezed(true);
+
+    return display;
+}
+
+std::shared_ptr<FakeDisplay> DrmDeviceFactory::createFakeDisplay(void)
+{
+    DeviceBase::Config config = {
+            .name = std::string("default-config"),
+            .configId = 0,
+            .width = static_cast<int>(1920),
+            .height = static_cast<int>(1080),
+            .dpix = 240 * 1000,
+            .dpiy = 230 * 1000,
+            .vsyncPeriodNanos = static_cast<int>(1000000000ULL / 60),
+            .refreshRate = static_cast<int>(60),
+    };
+
+    std::string name = std::string("FAKE_DISPLAY");
+    std::shared_ptr<FakeDisplay> display = std::make_shared<FakeDisplay>(name, config);
+
+    /* init physical output size and refreshRate */
+    display->setOutput(1920, 1080, 60);
 
     return display;
 }
@@ -143,12 +178,12 @@ void DrmDeviceFactory::updateDisplays()
 {
     std::unique_lock<std::mutex> lock(mDeviceMutex);
 
-    std::vector<DrmPipeline*> pipelines = mMaster->getPipelines();
+    std::vector<std::shared_ptr<DrmPipeline>> pipelines = mMaster->getPipelines();
 
     // sort pipeline by connector's priority
-    std::sort(pipelines.begin(), pipelines.end(), [](auto it1, auto it2) {
-        const DrmPipeline* p1 = it1;
-        const DrmPipeline* p2 = it2;
+    std::sort(pipelines.begin(), pipelines.end(), [](const auto& it1, const auto& it2) {
+        const DrmPipeline* p1 = it1.get();
+        const DrmPipeline* p2 = it2.get();
         return p1->connector()->priority() > p2->connector()->priority();
     });
 
@@ -170,7 +205,7 @@ void DrmDeviceFactory::updateDisplays()
 
     // collect all connected display
     for (int i = 0; i < pipelines.size() && displayList.size() < MaxDisplayCount; i++) {
-        DrmPipeline* p = pipelines[i];
+        std::shared_ptr<DrmPipeline> p = pipelines[i];
         if (p->connector()->connection() != DRM_MODE_CONNECTED)
             continue;
 
@@ -216,13 +251,129 @@ void DrmDeviceFactory::updateDisplays()
         mListener->onDeviceChanged(displayList);
 }
 
+int DrmDeviceFactory::updateDisplays2()
+{
+    DLOGD("-- updateDisplays2 BEGIN --");
+
+    std::unique_lock<std::mutex> lock(mDeviceMutex);
+
+    // retrieve connect status form driver,
+    // apply a simple debounce here!
+    int timeout = 0;
+    uint32_t legacy = 0, current = 0;
+    do {
+        usleep(100 * 1000);
+        legacy = current; // cache the current connection state for next detect loop
+        current = 0;      // reset it, and retrieve the state from connector
+        mMaster->traverseConnectors([&](DrmConnector* connector) {
+            if (connector) {
+                connector->retrieveConnectionFromDriver(mMaster->fd());
+                current = (current << 4) | connector->connection();
+            }
+        });
+    } while (current != legacy && timeout++ < 4);
+
+    if (current != legacy) {
+        DLOGW("The hotplug state is unstable, skip hotplug process!");
+        return 0;
+    }
+
+    std::vector<DrmClient::PipelineMapping> mapping;
+    mMaster->remapPipelines(mapping);
+
+    // check if we should plug out current external display first.
+    // we only plug out when the connector had changed, which means the framebuffer size need to be
+    // changed.
+    int32_t maxDisplayId = mConnectedDisplays.size();
+    for (int i = 1; i < maxDisplayId; i++) {
+        if (mConnectedDisplays.count(i)) {
+            std::shared_ptr<DrmDisplay> display = mConnectedDisplays[i];
+            const DrmPipeline& pipeline = display->pipeline();
+            // we only plug out when the connector had changed, which means the framebuffer size
+            // need to be changed.
+            if ((i >= mapping.size()) || pipeline.varyFrom(nullptr, mapping[i].connector)) {
+                DLOGI("Plug out display.%d, connector changed!", i);
+                mConnectedDisplays.erase(i);
+                mDeviceManager->plugoutDisplay(i);
+            }
+        }
+    }
+
+    // handle connected displays
+    std::unordered_map<int32_t, std::shared_ptr<DrmDisplay>> newDisplays;
+    std::vector<ConnectedInfo> displayList;
+    for (int i = 0; i < mapping.size(); i++) {
+        DrmClient::PipelineMapping& map = mapping[i];
+        if (mConnectedDisplays.count(i)) {
+            std::shared_ptr<DrmDisplay> display = mConnectedDisplays[i];
+            const DrmPipeline& pipeline = display->pipeline();
+            if (pipeline.varyFrom(map.crtc, map.connector)) {
+                std::shared_ptr<DrmPipeline> newpipeline = mMaster->getOrCreatePipeline(map.crtc, map.connector);
+                display->setPipeline(newpipeline);
+            }
+            newDisplays.emplace(i, display);
+            ConnectedInfo c{i, 1, display, -1};
+            displayList.push_back(c);
+        } else {
+            /* create display for new plugin device */
+            std::shared_ptr<DrmPipeline> newpipeline = mMaster->getOrCreatePipeline(map.crtc, map.connector);
+            std::shared_ptr<DrmDisplay> display = createDisplay(newpipeline);
+            if (!display) {
+                DLOGE("failed to create new display !");
+                continue;
+            }
+            newDisplays.emplace(i, display);
+            ConnectedInfo c{i, 1, display, -1};
+            displayList.push_back(c);
+        }
+    }
+
+    if (!mapping.size()) {
+        /* turn off the primary display to reduce power consumption. */
+        while (mConnectedDisplays.size()) {
+            std::shared_ptr<DrmDisplay> display = mConnectedDisplays[0];
+            display->setActive(false);
+            mConnectedDisplays.erase(0);
+        }
+
+        /* if there is no connector as the primary display, a fake display is used. */
+        if (!mFakeDisplay) {
+            mFakeDisplay = createFakeDisplay();
+            if (!mFakeDisplay) {
+                DLOGE("failed to create new fake display !");
+                return -ENOMEM;
+            }
+        }
+        ConnectedInfo c{0, 1, mFakeDisplay, -1};
+        displayList.push_back(c);
+    }
+
+    mConnectedDisplays.swap(newDisplays);
+
+    lock.unlock();
+    mDeviceManager->deviceChangedEventProcess(displayList);
+    DLOGD("-- updateDisplays2 END --");
+
+    return 0;
+}
+
+std::future<int> DrmDeviceFactory::scheduleDisplayUpdate()
+{
+    ThreadTask_t task([&]() { return updateDisplays2(); });
+
+    auto future = task.get_future();
+    mDeviceManager->postTask(std::move(task));
+
+    return future;
+}
+
 void DrmDeviceFactory::scanConnectedDevice()
 {
     // bringup drm crtc/connector/planes.
     if (bringupDevices() != 0)
         return;
 
-    updateDisplays();
+    scheduleDisplayUpdate();
 }
 
 void DrmDeviceFactory::registerDeviceChangedListener(DeviceChangedListener* listener)
@@ -288,6 +439,25 @@ int DrmDeviceFactory::setCompositionStrategy(int displayId, int strategy)
     return -ENODEV;
 }
 
+int DrmDeviceFactory::hotplugEventInject(int displayId, int connected)
+{
+    if (displayId == HWC_DISPLAY_PRIMARY) {
+        DLOGW("not support inject hotplug even for primary display!");
+        return -EINVAL;
+    }
+
+    if (connected == 0) {
+        std::lock_guard<std::mutex> lock(mDeviceMutex);
+        mConnectedDisplays.erase(displayId);
+        mDeviceManager->plugoutDisplay(displayId);
+    } else {
+        std::future<int> result = scheduleDisplayUpdate();
+        return result.get();
+    }
+
+    return 0;
+}
+
 // NOTE: !!! call from HIDL vbinder thread !!!
 void DrmDeviceFactory::traverseDevices(const DrmDeviceFactory::DeviceVisitor& vistor)
 {
@@ -303,7 +473,35 @@ void DrmDeviceFactory::traverseDevices(const DrmDeviceFactory::DeviceVisitor& vi
 int DrmDeviceFactory::updateConnectedDevices(std::vector<DeviceInfo *>& devices) { return 0; }
 int DrmDeviceFactory::blankDevice(int display, bool enabled) { return 0; }
 int DrmDeviceFactory::setDeviceOutputInfo(int display, int xres, int yres, int refreshRate) { return 0; }
-int DrmDeviceFactory::setDeviceOutputMargin(int display, int l, int r, int t, int b) { return 0; }
+
+int DrmDeviceFactory::setDeviceOutputMargin(int displayId, int l, int r, int t, int b)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
+
+    if (display != nullptr) {
+        display->setMargin(l, r, t, b);
+        return 0;
+    }
+
+    DLOGW("Can't find display %d", displayId);
+    return -ENODEV;
+}
+
+int DrmDeviceFactory::getDeviceOutputMargin(int displayId, int *l, int *r, int *t, int *b)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
+
+    if (display != nullptr) {
+        display->getMargin(l, r, t, b);
+        return 0;
+    }
+
+    DLOGW("Can't find display %d", displayId);
+    return -ENODEV;
+}
+
 int DrmDeviceFactory::setDataSpace(int display, int dataspace) { return 0; }
 int DrmDeviceFactory::setDisplaydCb(void*) { return 0; }
 int DrmDeviceFactory::set3DMode(int display, int mode) { return 0; }
@@ -328,6 +526,51 @@ int DrmDeviceFactory::setMode(int displayId, uint32_t modeBlobId, const drmModeM
         }
 
         DLOGW("Can't find request mode %d in mode list", modeBlobId);
+        return -EINVAL;
+    }
+
+    DLOGW("Can't find display %d", displayId);
+    return -ENODEV;
+}
+
+int DrmDeviceFactory::setPixelFormat(int displayId, int pixelFormat)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
+
+    if (display != nullptr) {
+        // check if the request pixel format in the supported mode list
+        int pixelFormats = display->pipeline().connector()->getSupportedPixelFormats();
+
+        if (pixelFormats & pixelFormat) {
+            display->setPixelFormat(pixelFormat);
+            return 0;
+        }
+
+        DLOGW("Can't find pixelFormat %d in supportedPixelFormats %d", pixelFormat, pixelFormats);
+        return -EINVAL;
+    }
+
+    DLOGW("Can't find display %d", displayId);
+    return -ENODEV;
+}
+
+int DrmDeviceFactory::setDynamicRange(int displayId, int dynamicRange)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
+
+    if (display != nullptr) {
+        // check if the request dynamic range in the supported mode list
+        int dynamicRangeSupported = display->pipeline().connector()->getSupportedDynamicRange();
+
+        if (dynamicRange & dynamicRangeSupported) {
+            display->setDynamicRange(dynamicRange);
+            return 0;
+        }
+
+        DLOGW("Can't find dynamicRange %d in supportedDynamicRange %d",
+              dynamicRange, dynamicRangeSupported);
         return -EINVAL;
     }
 
@@ -393,12 +636,40 @@ int DrmDeviceFactory::setWhitePoint(int displayId, hwc_color_t whitepoint)
     return -ENODEV;
 }
 
-int DrmDeviceFactory::writeback(int displayId, buffer_handle_t outbuf, int* fence)
+int DrmDeviceFactory::setSmartBacklight(int displayId, bool enable)
 {
     std::lock_guard<std::mutex> lock(mDeviceMutex);
     std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
 
     if (display != nullptr) {
+        display->setSmartBacklight(enable);
+        return 0;
+    }
+
+    DLOGW("Can't find display %d", displayId);
+    return -ENODEV;
+}
+
+int DrmDeviceFactory::setSmartBacklightDemo(int displayId, bool enable)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
+
+    if (display != nullptr) {
+        display->setSmartBacklightDemo(enable);
+        return 0;
+    }
+
+    DLOGW("Can't find display %d", displayId);
+    return -ENODEV;
+}
+
+int DrmDeviceFactory::writeback(int displayId, buffer_handle_t outbuf, int* fence)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DrmDisplay> display = getDisplayByLogicalIdLocked(displayId);
+
+    if (display != nullptr && mMaster->getWriteback()) {
         return mMaster->getWriteback()->writeback(display.get(), outbuf, fence);
     }
     DLOGW("Can't find display %d", displayId);
@@ -412,8 +683,12 @@ void DrmDeviceFactory::dump(std::string& out)
     std::unique_lock<std::mutex> lock(mDeviceMutex);
 
     str += StringPrintf("Connected displays:\n");
-    for (const auto& item : mConnectedDisplays) {
-        str += StringPrintf("  Display[%d] %p\n", item.first, item.second.get());
+    if (!mConnectedDisplays.size()) {
+            str += StringPrintf("  FakeDisplay %p\n", mFakeDisplay.get());
+    } else {
+        for (const auto& item : mConnectedDisplays) {
+            str += StringPrintf("  Display[%d] %p\n", item.first, item.second.get());
+        }
     }
     out += str;
 

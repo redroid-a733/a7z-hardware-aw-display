@@ -26,6 +26,7 @@
 
 #include "drmdisplayconfig.h"
 #include "drmutils.h"
+#include "gamma.h"
 #include "log.h"
 
 using android::base::StringPrintf;

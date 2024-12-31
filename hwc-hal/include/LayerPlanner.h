@@ -20,6 +20,8 @@
 #include <mutex>
 #include <memory>
 #include <unordered_map>
+#include <optional>
+#include <android-base/unique_fd.h>
 
 #include "Display.h"
 
@@ -99,6 +101,20 @@ struct PlanConstraint {
     std::shared_ptr<IHWLayerDetector> Detector;
 };
 
+struct OutputBuffer;
+struct RotatedBuffer {
+    const struct OutputBuffer* buffer;
+    android::base::unique_fd fence;
+    hwc_rect_t crop;
+};
+
+struct PostProcessBuffer {
+    buffer_handle_t buffer;
+    int width;
+    int height;
+    android::base::unique_fd fence;
+};
+
 struct ChannelConfig {
     // Hardware index of this channel
     size_t Index;
@@ -115,6 +131,9 @@ struct ChannelConfig {
         bool DimLayer;
         size_t Z;
         std::shared_ptr<Layer> InputLayer;
+
+        std::optional<RotatedBuffer> rotBuffer;
+        std::optional<PostProcessBuffer> ppBuffer;
     } Slots[SLOT_PER_CHANNEL];
 
     // Reset hardware channel as disbale status

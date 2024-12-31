@@ -30,6 +30,9 @@ typedef __u64 u64;
 #define HDR_REG_COUNT 6
 #define SNR_REG_COUNT 11
 #define ASU_REG_COUNT 9
+#define DLC_USER_PARAM_COUNT (21)
+#define DLC_CURVE_CTRL_POINT_COUNT (32)
+#define DLC_ALL_COUNT (DLC_USER_PARAM_COUNT + DLC_CURVE_CTRL_POINT_COUNT * 7 + 1)
 
 /* -- dci api -- */
 /* dci pqd ioctl para */
@@ -62,6 +65,55 @@ struct de_dci_para {
 };
 
 /* -- dci api end -- */
+
+/* -- dlc api -- */
+struct dlc_module_para {
+    unsigned int user_value[DLC_USER_PARAM_COUNT];
+    unsigned int dynamic_limit[DLC_CURVE_CTRL_POINT_COUNT];
+    unsigned int static_curvel[DLC_CURVE_CTRL_POINT_COUNT];
+    unsigned int static_curvem[DLC_CURVE_CTRL_POINT_COUNT];
+    unsigned int static_curveh[DLC_CURVE_CTRL_POINT_COUNT];
+
+    // feedback data
+    unsigned int final_curve[DLC_CURVE_CTRL_POINT_COUNT];
+    unsigned int dynamic_curve[DLC_CURVE_CTRL_POINT_COUNT];
+    unsigned int histogram[DLC_CURVE_CTRL_POINT_COUNT];
+    int apl_show;
+};
+
+/* dlc pqd ioctl para */
+typedef struct _dlc_module_param_t {
+    union {
+        int id;
+        /* enum pq_cmd */
+        int cmd;
+    };
+    union {
+        unsigned int value[DLC_ALL_COUNT];
+        struct dlc_module_para param;
+    };
+} dlc_module_param_t;
+
+/* dlc commit para */
+struct de_dlc_commit_para {
+    u8 enable;
+    u8 demo_en;
+    u8 demo_x;
+    u8 demo_y;
+    u8 demo_w;
+    u8 demo_h;
+    u32 dirty; /* enum pq_commit_dirty_mask */
+};
+
+/* dlc blob data */
+struct de_dlc_para {
+    struct de_dlc_commit_para commit;
+    dlc_module_param_t pqd;
+    /* enum pq_dirty_type_mask */
+    u32 dirty;
+};
+
+/* -- dlc api end -- */
 
 /* -- deband api -- */
 /* deband pqd ioctl para */
@@ -286,6 +338,7 @@ struct de_fcm_para {
 };
 
 /* --fcm api end -- */
+
 /* -- csc api -- */
 struct matrix4x4 {
        __s64 x00;
@@ -313,8 +366,7 @@ struct color_enh {
        int hue;
 };
 
-struct de_csc_commit_para
-{
+struct de_csc_commit_para {
        /* csc not support disable actually  */
        u32 enable;//not support demo
 };
@@ -415,6 +467,7 @@ enum sunxi_pq_type {
     PQ_GTM =        0xb,
     PQ_ASU =        0xc,
     PQ_GAMMA =      0xd,
+    PQ_DLC =        0xe,
 };
 
 enum pq_dirty_mask {
@@ -426,6 +479,7 @@ enum pq_dirty_mask {
     SNR_DIRTY = 1 << PQ_SNR,
     ASU_DIRTY = 1 << PQ_ASU,
     DEBAND_DIRTY =	1 << PQ_DEBAND,
+    DLC_DIRTY =	1 << PQ_DLC,
     PQ_ALL_DIRTY =  0xffffffff,
 };
 
@@ -446,13 +500,11 @@ struct de_frontend_data {
     struct de_cdc_para cdc_para;
     struct de_sharp_para sharp_para;
     struct de_asu_para asu_para;
+    struct de_dlc_para dlc_para;
     /* enum pq_dirty_mask */
     u32 dirty;
 };
 /* -- common PQ api end -- */
-
-#define DRM_SUNXI_PQ_PROC              0x00
-#define DRM_IOCTL_SUNXI_PQ_PROC        DRM_IOWR(DRM_COMMAND_BASE + DRM_SUNXI_PQ_PROC, struct ioctl_pq_data)
 
 struct de_dither_para {
     u32 enable;
@@ -460,8 +512,13 @@ struct de_dither_para {
 };
 
 struct de_smbl_para {
-    u32 enable;
-    u32 dirty;
+    u8 enable;
+    u8 demo_en;
+    u8 demo_x;
+    u8 demo_y;
+    u8 demo_w;
+    u8 demo_h;
+    u32 dirty; /* enum pq_commit_dirty_mask */
 };
 
 struct de_fmt_para {
@@ -479,5 +536,81 @@ struct de_backend_data {
     /* enum pq_dirty_mask */
     u32 dirty;
 };
+
+struct de_color_ctm {
+	/*
+	 * | R_out |     | C00 C01 C02 |   | R_in |   | C03 * databits |
+	 * | G_out | = ( | C10 C11 C12 | x | G_in | + | C13 * databits | ) >> 2^48
+	 * | B_out |     | C20 C21 C22 |   | B_in |   | C23 * databits |
+	 */
+	u64 matrix[12];
+};
+
+/* -- common PQ api end -- */
+
+
+/* -- feature blob -- */
+
+/**
+ *  1. channel feature blob data/disp feature blob data filled with several struct de_xxx_feature.
+ *  2. channel feature blob data starts with struct de_channel_module_support, and follows with @feature_cnt de_xxx_feature.
+ *  3. disp feature blob data starts with struct de_disp_feature, and follows with @feature_cnt de_xxx_feature.
+ *  4. struct de_xxx_feature except de_disp_feature and de_channel_module_support should start with type flag, userspace can use this to
+ *       parse the following info.
+ */
+
+struct de_chn_mod_support {
+	union {
+		u32 v;
+		struct {
+			u32 fcm:1;
+			u32 dci:1;
+            u32 dlc:1;
+            u32 gamma:1;
+			u32 sharp:1;
+			u32 snr:1;
+			u32 res:26;
+		} module;
+	};
+};
+
+struct de_channel_feature {
+	struct de_chn_mod_support support;
+	u8 feature_cnt;
+	u8 layer_cnt;
+	u8 hw_id;
+};
+
+struct de_disp_mod_support {
+	union {
+		u32 v;
+		struct {
+			u32 deband:1;
+			u32 fmt:1;
+			u32 dither:1;
+			u32 smbl:1;
+			u32 ksc:1;
+			u32 crc:1;
+			u32 res:26;
+		} module;
+	};
+};
+
+struct de_disp_feature {
+	struct de_disp_mod_support support;
+	u8 hw_id;
+	u8 feature_cnt;
+	union {
+		u32 v;
+		struct {
+			u32 share_scaler:1;
+			u32 res:31;
+		} feat;
+	};
+};
+
+/* -- feature end -- */
+#define DRM_SUNXI_PQ_PROC              0x00
+#define DRM_IOCTL_SUNXI_PQ_PROC        DRM_IOWR(DRM_COMMAND_BASE + DRM_SUNXI_PQ_PROC, struct ioctl_pq_data)
 
 #endif /*End of file*/

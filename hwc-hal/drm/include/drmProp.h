@@ -40,9 +40,16 @@ public:
 
     ~DrmProp() = default;
 
+    struct PropertyEnum {
+        uint64_t value;
+        std::string name;
+    };
+
+    bool isValid() const { return mId != 0; }
     uint32_t getId() const { return mId; }
     uint64_t getValue() const { return mValue; }
     const std::string& getName() const { return mName; }
+    const std::vector<PropertyEnum>& getEnums() const { return mEnums; };
 
     void initEnums(int count_enums, struct drm_mode_property_enum *enums) {
         for (int i = 0; i < count_enums; i++)
@@ -59,14 +66,10 @@ public:
     }
 
 private:
-    uint32_t mId = -1;
+    uint32_t mId = 0;
     uint32_t mValue = -1;
     std::string mName;
 
-    struct PropertyEnum {
-        uint64_t value;
-        std::string name;
-    };
     std::vector<PropertyEnum> mEnums;
 };
 
@@ -117,7 +120,8 @@ static bool loadDrmProperties(::android::base::borrowed_fd drmFd, uint32_t objec
             *prop = DrmProp(propertyId, propertyValue, propertyName);
 
             // init property enums vaule
-            if (drmProperty->flags & DRM_MODE_PROP_ENUM) {
+            if ((drmProperty->flags & DRM_MODE_PROP_ENUM) ||
+                    (drmProperty->flags & DRM_MODE_PROP_BITMASK)) {
                 prop->initEnums(drmProperty->count_enums, drmProperty->enums);
             }
 
@@ -131,6 +135,44 @@ static bool loadDrmProperties(::android::base::borrowed_fd drmFd, uint32_t objec
     drmModeFreeObjectProperties(drmProperties);
 
     return true;
+}
+
+static bool getDrmPropertyValue(::android::base::borrowed_fd drmFd, uint32_t objectId,
+                                uint32_t objectType, const std::string name, uint64_t *value)
+{
+    auto drmProperties = drmModeObjectGetProperties(drmFd.get(), objectId, objectType);
+    if (!drmProperties) {
+        DLOGE("%s: Failed to get properties: %s", __FUNCTION__, strerror(errno));
+        return false;
+    }
+
+    for (uint32_t i = 0; i < drmProperties->count_props; ++i) {
+        const auto propertyId = drmProperties->props[i];
+
+        auto drmProperty = drmModeGetProperty(drmFd.get(), propertyId);
+        if (!drmProperty) {
+            DLOGE("%s: Failed to get property: %s", __FUNCTION__, strerror(errno));
+            continue;
+        }
+
+        const auto propertyName = drmProperty->name;
+        if (propertyName == name) {
+            *value = drmProperties->prop_values[i];
+
+            DLOGD_IF(kTagDRMKMS, "%s property:%" PRIu32 " (%s) val:%" PRIu64,
+                     __func__, propertyId, name.c_str(), *value);
+
+            drmModeFreeProperty(drmProperty);
+            drmModeFreeObjectProperties(drmProperties);
+            return true;
+        }
+
+        drmModeFreeProperty(drmProperty);
+    }
+
+    drmModeFreeObjectProperties(drmProperties);
+
+    return false;
 }
 
 static bool loadSunxiOverlayProperties(::android::base::borrowed_fd drmFd, uint32_t objectId,

@@ -4,4 +4,5 @@ service vendor.hwcomposer-aidl /vendor/bin/hw/android.hardware.graphics.composer
     group graphics drmrpc
     capabilities SYS_NICE
     onrestart restart surfaceflinger
+    onrestart restart display.output-service
     task_profiles ServiceCapacityLow

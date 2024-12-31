@@ -1,5 +1,6 @@
 
 #include "Debug.h"
+#include <android-base/logging.h>
 
 /* static */ Debug Debug::gDebugInstance;
 
@@ -11,6 +12,8 @@ void Debug::setDebugTag(int32_t mask, bool verbose)
 {
     mDebugFlags = mask | 0x01;
     mVerboseLog = verbose;
+    ::android::base::SetMinimumLogSeverity(
+            mask == 0 ? ::android::base::LogSeverity::INFO : ::android::base::LogSeverity::DEBUG);
 }
 
 void Debug::error(const char *format, ...)

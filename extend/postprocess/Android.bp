@@ -39,7 +39,12 @@ aisr_cc_defaults {
     soong_config_variables: {
         support_aisr: {
             true: {
-                shared_libs: ["libaisr"],
+                shared_libs: [
+                    "libaisr",
+                    "libpower_aidl_client_ndk",
+                    "libEGL",
+                    "libGLESv2",
+                ],
                 cflags: ["-DSUPPORT_AISR=1"],
             },
             false: {
@@ -59,7 +64,9 @@ aisr_cc_defaults {
             true: {
                 srcs: [
                     "postprocess-sr.cpp",
-                    "scale_helper.cpp",
+                    "AwsrWrapper.cpp",
+                    "G2dWrapper.cpp",
+                    "scaler2D.cpp",
                 ],
             },
             false: {

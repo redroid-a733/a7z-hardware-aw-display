@@ -39,13 +39,13 @@ int PostProcessCopy::terminated()
     return 0;
 }
 
-static inline int  width(const hwc_rect_t& rect) { return std::max(0, (rect.right  - rect.left)); }
-static inline int height(const hwc_rect_t& rect) { return std::max(0, (rect.bottom - rect.top )); }
+// static inline int  width(const hwc_rect_t& rect) { return std::max(0, (rect.right  - rect.left)); }
+// static inline int height(const hwc_rect_t& rect) { return std::max(0, (rect.bottom - rect.top )); }
 
 bool PostProcessCopy::capable(const Input& in, Output& out)
 {
-    out.width  = width(in.displayFrame)  & (~0x3);  // width and height should be aligned by 4
-    out.height = height(in.displayFrame) & (~0x3); // width and height should be aligned by 4
+    out.width  = in.width;
+    out.height = in.height;
     out.format = in.format;
     return true;
 }

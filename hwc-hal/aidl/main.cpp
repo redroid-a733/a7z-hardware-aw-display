@@ -20,6 +20,9 @@
 #include <binder/ProcessState.h>
 #include <sched.h>
 
+#include <processgroup/processgroup.h>
+#include <processgroup/sched_policy.h>
+
 #include "Composer.h"
 
 using aidl::android::hardware::graphics::composer3::impl::Composer;
@@ -33,6 +36,12 @@ int main(int /*argc*/, char** /*argv*/) {
     if (sched_setscheduler(0, SCHED_FIFO | SCHED_RESET_ON_FORK, &param) != 0) {
         ALOGE("%s: failed to set priority: %s", __FUNCTION__, strerror(errno));
     }
+
+    /*AW_CODE;DroidBoostSpecial-2.1.11:experience:diplay-optimize(cpuset);jscese240819*/
+    if (cpusets_enabled()) {
+        set_cpuset_policy(0, SP_FOREGROUND);
+    }
+    /*end*/
 
     auto composer = ndk::SharedRefBase::make<Composer>();
     CHECK(composer != nullptr);

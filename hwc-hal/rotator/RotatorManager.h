@@ -54,9 +54,9 @@ public:
     bool active() const { return mRotateOutput != nullptr; }
     void setBufferPoolCache(BufferPoolCache* cache) { mBufferPoolCache = cache; }
     void onRotateFailed() { mRotateFailedCount++; }
+    void releaseRotateOutput();
 
 private:
-    void releaseRotateOutput();
 
     const int BUFFER_POOL_DEPTH = 4;
     std::unique_ptr<BufferPool> mBufferPool;

@@ -19,14 +19,25 @@ soong_config_module_type {
     config_namespace: "aw_display",
     variables: [
         "libskia_v120",
+        "displayconfig_aidl",
     ],
     properties: [
         "cflags",
+        "shared_libs",
+        "static_libs",
     ],
 }
 
 soong_config_bool_variable {
     name: "libskia_v120",
+}
+
+soong_config_string_variable {
+    name: "displayconfig_aidl",
+    values: [
+        "true",
+        "false",
+    ],
 }
 
 aw_display_platform_rules {
@@ -38,4 +49,29 @@ aw_display_platform_rules {
             ],
         },
     }
+}
+
+aw_display_platform_rules {
+    name: "aw_display_displayconfig_defaults",
+    soong_config_variables: {
+        displayconfig_aidl: {
+            true: {
+                cflags: [
+                    "-DVENDOR_DISPLAY_CONFIG_AIDL",
+                ],
+                shared_libs: [
+                    "vendor.display.config-V1-ndk",
+                    "libbinder_ndk",
+                ],
+                static_libs: [
+                    "libaidlcommonsupport",
+                ],
+            },
+            false: {
+                shared_libs: [
+                    "vendor.display.config@1.0",
+                ],
+            },
+        },
+    },
 }

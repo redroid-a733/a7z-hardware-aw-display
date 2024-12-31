@@ -93,7 +93,10 @@ int CvbsDevice::performDefaultConfig(int enable)
     dd_info("performDefaultConfig dirty=%d", dirty);
     dumpDeviceConfig("Old config", &config);
     if (dirty) {
+        hwcBlank(1);
         setDeviceConfig(&newconfig);
+        setClientDisplayMode(newconfig.mode);
+        hwcBlank(0);
         dumpDeviceConfig("New config", &newconfig);
         updateDisplayAttribute(&newconfig);
     }

@@ -71,7 +71,7 @@ PostProcessManager::~PostProcessManager()
     mPPThread.join();
 }
 
-int PostProcessManager::tryPostProcess(const std::shared_ptr<Layer>& layer)
+int PostProcessManager::tryPostProcess(const std::shared_ptr<Layer>& layer, Rect viewport)
 {
     PostProcess::Output output;
     PostProcess::Input input;
@@ -85,6 +85,7 @@ int PostProcessManager::tryPostProcess(const std::shared_ptr<Layer>& layer)
     const private_handle_t* phandle = from(layer->bufferHandle());
     input.width = getAllocWidth(phandle);
     input.height = getAllocHeight(phandle);
+    input.viewport = viewport;
 
     if (mCore->capable(input, output)) {
         const uint64_t OutputBufferUsage = android::GraphicBuffer::USAGE_HW_TEXTURE |
@@ -118,14 +119,14 @@ public:
 
         // we import and use the new buffer_handle_t
 #if PLATFORM_SDK_VERSION <= 33
-        const uint64_t OutputBufferUsage = android::GraphicBuffer::USAGE_HW_TEXTURE | android::GraphicBuffer::USAGE_HW_2D;
+        const uint64_t OutputBufferUsage = android::GraphicBuffer::USAGE_HW_TEXTURE;
         // TODO: the importBuffer stride maybe wrong !!!
         android::status_t status = mapper.importBuffer(rawHandle, input.width, input.height, 1, input.format, OutputBufferUsage, input.width, &newHandle);
 #else
         android::status_t status = mapper.importBufferNoValidate(rawHandle, &newHandle);
 #endif
         if (status == android::OK) {
-            PostProcess::Input data{newHandle, input.format, input.width, input.height, input.crop, input.displayFrame, input.transform};
+            PostProcess::Input data{newHandle, input.format, input.width, input.height, input.crop, input.displayFrame, input.transform, input.viewport};
             return std::shared_ptr<AsyncTask>(new AsyncTask(mapper, data, outBuf));
         }
         return nullptr;
@@ -238,6 +239,7 @@ void PostProcessManager::onDisplayed(int releaseFenceFd)
 void PostProcessManager::onDisable()
 {
     mCore->disable();
+    mDebugInfo.active = false;
 }
 
 void PostProcessManager::threadLoop()

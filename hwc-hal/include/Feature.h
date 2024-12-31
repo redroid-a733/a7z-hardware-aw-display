@@ -28,6 +28,7 @@ typedef enum {
     ePlaneFeatureAlpha        = 0x00001,
     ePlaneFeatureCSC          = 0x00002,
     ePlaneFeatureCDC          = 0x00004,
+    ePlaneFeatureAFBD_ROT     = 0x00080, /* afbc rotation supported */
     ePlaneFeatureAFBD         = 0x00100,
     ePlaneFeatureTFBD         = 0x00200,
     ePlaneFeatureLBC          = 0x00400,

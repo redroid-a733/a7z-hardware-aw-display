@@ -67,6 +67,8 @@ Rect ConfigManager::getFramebufferSize(const char* name, int xres, int yres) con
     // force 1920x1080 for default
     if (strcmp(name, "HDMI-A") == 0) {
         return Rect(1920, 1080);
+    } else if (strcmp(name, "DP") == 0) {
+        return Rect(1920, 1080);
     }
 
     return Rect(xres, yres);

@@ -31,6 +31,7 @@ static struct pqal* aw1886_pq_impl_create(void);
 static struct pqal* aw1823_pq_impl_create(void);
 static struct pqal* aw1890_pq_impl_create(void);
 static struct pqal* aw1903_pq_impl_create(void);
+static struct pqal* aw1919_pq_impl_create(void);
 
 struct hardware_table {
     int code;
@@ -41,6 +42,7 @@ struct hardware_table {
 
 static struct hardware_table hardwares_[] = {
         /* add new hardware impl here */
+        {1919, 355, 10, aw1919_pq_impl_create},
         {1903, 352, 10, aw1903_pq_impl_create},
         {1890, 350, 10, aw1890_pq_impl_create},
         {1855, 201,  8, aw1855_pq_impl_create},
@@ -61,9 +63,6 @@ struct pqal* pq_hardware_init(void)
         soc = hardwares_[0].code;
     }
 
-    /* FIXME tiger lcd not support 1903 yet, workaround */
-    if (soc == 1903)
-        soc = 1890;
     int i = 0;
     while (hardwares_[i].code != -1 && hardwares_[i].code != soc) {
         i++;
@@ -73,8 +72,8 @@ struct pqal* pq_hardware_init(void)
     if (hw->hardware_impl_create) {
         pq_hardware_data_.code = hw->code;
         pq_hardware_data_.version = hw->version;
-	pq_hardware_data_.port = 0;
-	pq_hardware_data_.gamma_bitwidth = hw->gamma_bitwidth;
+        pq_hardware_data_.port = 0;
+        pq_hardware_data_.gamma_bitwidth = hw->gamma_bitwidth;
         pq_hardware_data_.apis = hw->hardware_impl_create();
     }
 
@@ -112,7 +111,7 @@ static int default_get_packet_store_index(int type, const char* data, int size)
         case PK_PQ_FCM:
             return de20x_get_fcm_packet_index(data, size);
         case PK_PQ_CDC:
-            return de30x_get_cdc_packet_index(data, size);
+            return de20x_get_cdc_packet_index(data, size);
         default:
             return 0;
     }
@@ -177,6 +176,10 @@ static struct pqal* aw1855_pq_impl_create(void)
         /* dci */
         .set_dci = unsupport_set_function,
         .get_dci = unsupport_get_function,
+
+        /* dlc */
+        .set_dlc = unsupport_set_function,
+        .get_dlc = unsupport_get_function,
 
         /* deband */
         .set_deband = unsupport_set_function,
@@ -244,6 +247,10 @@ static struct pqal* aw1886_pq_impl_create(void)
         .set_dci = unsupport_set_function,
         .get_dci = unsupport_get_function,
 
+        /* dlc */
+        .set_dlc = unsupport_set_function,
+        .get_dlc = unsupport_get_function,
+
         /* deband */
         .set_deband = unsupport_set_function,
         .get_deband = unsupport_get_function,
@@ -299,8 +306,8 @@ static struct pqal* aw1823_pq_impl_create(void)
         .init_fcm_hardware_table = unsupport_set_function,
 
         /* cdc */
-        .set_cdc = de30x_set_cdc,
-        .get_cdc = de30x_get_cdc,
+        .set_cdc = de20x_set_cdc,
+        .get_cdc = de20x_get_cdc,
 
         /* fce black extend */
         .set_fce_be = de30x_set_fce_be,
@@ -309,6 +316,10 @@ static struct pqal* aw1823_pq_impl_create(void)
         /* dci */
         .set_dci = unsupport_set_function,
         .get_dci = unsupport_get_function,
+
+        /* dlc */
+        .set_dlc = unsupport_set_function,
+        .get_dlc = unsupport_get_function,
 
         /* deband */
         .set_deband = unsupport_set_function,
@@ -375,6 +386,10 @@ static struct pqal* aw1890_pq_impl_create(void)
         /* dci */
         .set_dci = de35x_set_dci,
         .get_dci = de35x_get_dci,
+
+        /* dlc */
+        .set_dlc = unsupport_set_function,
+        .get_dlc = unsupport_get_function,
 
         /* deband */
         .set_deband = de35x_set_deband,
@@ -450,6 +465,10 @@ static struct pqal* aw1903_pq_impl_create(void)
         .set_dci = de35x_set_dci,
         .get_dci = de35x_get_dci,
 
+        /* dlc */
+        .set_dlc = de35x_set_dlc,
+        .get_dlc = de35x_get_dlc,
+
         /* deband */
         .set_deband = de35x_set_deband,
         .get_deband = de35x_get_deband,
@@ -475,4 +494,83 @@ static struct pqal* aw1903_pq_impl_create(void)
         .get_lcd_param = get_lcd_timing,
     };
     return &aw1903_pqal;
+}
+
+static struct pqal* aw1919_pq_impl_create(void)
+{
+    static struct pqal aw1919_pqal = {
+        .get_hardware_info = default_get_hardware_info,
+        .de_index_switch = default_de_index_switch,
+
+        .get_packet_store_index = default_get_packet_store_index,
+
+        .set_registers = de20x_set_registers,
+        .get_registers = de20x_get_registers,
+
+        /* gamma */
+        .set_gamma_lut = de35x_set_gamma_lut,
+        .get_gamma_lut = de35x_get_gamma_lut,
+
+        /* lti */
+        .set_lti = unsupport_set_function,
+        .get_lti = unsupport_get_function,
+
+        /* peak */
+        .set_peak = de35x_set_sharp,
+        .get_peak = de35x_get_sharp,
+
+        /* enhance */
+        .set_color_enhance = de20x_set_enhance,
+        .get_color_enhance = de20x_get_enhance,
+
+        /* matrix */
+        .set_color_matrix = de20x_set_color_matrix,
+        .get_color_matrix = de20x_get_color_matrix,
+
+        /* fcm */
+        .set_fcm = unsupport_set_function,
+        .get_fcm = unsupport_get_function,
+        .init_fcm_hardware_table = unsupport_set_function,
+
+        /* cdc */
+        .set_cdc = de20x_set_cdc,
+        .get_cdc = de20x_get_cdc,
+
+        /* fce black extend */
+        .set_fce_be = unsupport_set_function,
+        .get_fce_be = unsupport_get_function,
+
+        /* dci */
+        .set_dci = unsupport_set_function,
+        .get_dci = unsupport_get_function,
+
+        /* dlc */
+        .set_dlc = de35x_set_dlc,
+        .get_dlc = de35x_get_dlc,
+
+        /* deband */
+        .set_deband = unsupport_set_function,
+        .get_deband = unsupport_get_function,
+
+        /* gtm */
+        .set_gtm = unsupport_set_function,
+        .get_gtm = unsupport_get_function,
+
+        /* snr */
+        .set_snr = unsupport_set_function,
+        .get_snr = unsupport_get_function,
+
+        /* tnr */
+        .set_tnr = unsupport_set_function,
+        .get_tnr = unsupport_get_function,
+
+        /* asu */
+        .set_asu = de35x_set_asu,
+        .get_asu = de35x_get_asu,
+
+        /* lcd param */
+        .set_lcd_param = set_lcd_timing,
+        .get_lcd_param = get_lcd_timing,
+    };
+    return &aw1919_pqal;
 }

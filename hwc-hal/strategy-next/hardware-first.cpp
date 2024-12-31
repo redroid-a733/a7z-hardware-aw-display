@@ -29,6 +29,14 @@ namespace sunxi {
 
 typedef const DisplayConstraint& ConstraintType;
 
+typedef struct ScaleFactor {
+    float x = 0.0f;
+    float y = 0.0f;
+} ScaleFactor_t;
+
+static ScaleFactor_t computeLayerZoomFactor(
+        const std::shared_ptr<Layer>& layer, const ScreenTransform* transform);
+
 class StrategyHardwareFirst : public StrategyBase {
 public:
     StrategyHardwareFirst();
@@ -68,11 +76,18 @@ private:
     void trackRecord(const LayerSet* node, const std::shared_ptr<Layer>& layer,
             HWC2::Composition composition, FallbackErrorCode code);
 
+    static inline bool scalerRequired(const ScaleFactor_t& zoom) {
+        return zoom.x != 1.0f || zoom.y != 1.0f;
+    }
+
     HungarianMatch mHungarianAlgo;
     /* mReservedPlanes: reserve planes for video layer */
     /* mNeedlessPlanes: reserved planes that not using by Planning process */
     std::unordered_map<hwc2_layer_t, PlaneIdx> mReservedPlanes;
     std::unordered_map<hwc2_layer_t, PlaneIdx> mNeedlessPlanes;
+
+    /* hardware scaler count on shared scaler mode */
+    int mScalerAvailable = 0;
 
     std::vector<std::shared_ptr<LayerSet>> mAssignedLayers;
 
@@ -99,11 +114,6 @@ private:
     };
     std::vector<std::unique_ptr<Record>> mCompositionRecord;
 };
-
-typedef struct ScaleFactor {
-    float x = 0.0f;
-    float y = 0.0f;
-} ScaleFactor_t;
 
 class StrategyHardwareFirst::LayerSet : public PlaneData {
 public:
@@ -138,6 +148,7 @@ StrategyHardwareFirst::LayerSet* StrategyHardwareFirst::LayerSet::sEmptyLayerSet
 
 StrategyHardwareFirst::LayerSet::LayerSet() : mLayerFeature(0)
 {
+    Id = 0;
     mNode.request = 0;
     mNode.assign = 0;
     mScale.x = mScale.y = 1.0f;
@@ -203,9 +214,12 @@ bool StrategyHardwareFirst::LayerSet::merge(
     if (mPixelFormat != getLayerPixelFormat(layer))
         return false;
 
-    if (fabs(scale.x - mScale.x) > EPSINON || fabs(scale.y - mScale.y) > EPSINON) {
+    if ((scale.x != mScale.x) || (scale.y != mScale.y))
         return false;
-    }
+
+    /* dispatch to new plane if yuv need scale */
+    if (isYuvFormat(layer) && (scale.x != 1.0f || scale.y != 1.0f))
+        return false;
 
     /* DO NOT share a small buffer with other layers on a hardware channel ! */
     Rect crop{layer->sourceCrop()};
@@ -282,6 +296,9 @@ int StrategyHardwareFirst::initAssignment(
     mCompositionRecord.clear();
     mCompositionRecord.reserve(context->InputLayers.size() + 1);
 
+    // Assume only one scaler available in shared scaler mode
+    mScalerAvailable = constraint.SharedScaler ? 1 : constraint.HardwarePlanes.size();
+
     if (mNeedClientTarget) {
         auto id = context->FramebufferTarget->id();
         if (mReservedPlanes.count(id) == 0) {
@@ -290,6 +307,15 @@ int StrategyHardwareFirst::initAssignment(
                 mReservedPlanes.emplace(id, *planeId);
                 DLOGD_IF(kTagStrategy, "reserved plane for client target: plane=%d", *planeId);
                 mBandwidthRecord.add(computeLayerMemoryFootprint(context->FramebufferTarget));
+
+                if (constraint.SharedScaler) {
+                    ScaleFactor_t zoom = computeLayerZoomFactor(
+                            context->FramebufferTarget, constraint.ScreenTransformMatrix);
+                    if (scalerRequired(zoom)) {
+                        mScalerAvailable -= 1;
+                        DLOGD_IF(kTagStrategy, "reserved SCALER for client target");
+                    }
+                }
             } else {
                 DLOGE("can't reserved plane for client target !");
             }
@@ -297,15 +323,43 @@ int StrategyHardwareFirst::initAssignment(
     }
 
     /* find out the layer which need to do plane reserve */
+    std::vector<std::shared_ptr<Layer>> priorityList;
     std::for_each(context->InputLayers.begin(), context->InputLayers.end(),
             [&, this](const std::shared_ptr<Layer>& layer) {
                 if (priorityLayer(layer) && !mNeedlessPlanes.count(layer->id())) {
-                    auto planeId = mHungarianAlgo.reservePlane(layer->featureMask());
-                    if (planeId) {
-                        mReservedPlanes.emplace(layer->id(), *planeId);
-                        DLOGD_IF(kTagStrategy, "reserved plane: layer %" PRId64 " plane=%d",
-                                layer->id(), *planeId);
+                    priorityList.push_back(layer);
+                }
+            });
+
+    // order the reserved layers: video, zorder ...
+    if (constraint.SharedScaler) {
+        std::sort(priorityList.begin(), priorityList.end(),
+                [](const std::shared_ptr<Layer>& a, const std::shared_ptr<Layer>& b) {
+                    int ascore = isYuvFormat(a) ? 1 : 0;
+                    int bscore = isYuvFormat(b) ? 1 : 0;
+                    if (ascore == bscore)
+                        return a->zOrder() < b->zOrder();
+                    else
+                        return ascore > bscore;
+                });
+    }
+
+    std::for_each(priorityList.begin(), priorityList.end(),
+            [&, this](const std::shared_ptr<Layer>& layer) {
+                int scalerNeed = 0;
+                if (constraint.SharedScaler) {
+                    ScaleFactor_t zoom = computeLayerZoomFactor(layer, constraint.ScreenTransformMatrix);
+                    if (scalerRequired(zoom) && mScalerAvailable <= 0) {
+                        DLOGD_IF(kTagStrategy, "No available SCALER for reserved plane");
+                        return;
                     }
+                    scalerNeed = scalerRequired(zoom) ? 1 : 0;
+                }
+                auto planeId = mHungarianAlgo.reservePlane(layer->featureMask());
+                if (planeId) {
+                    mScalerAvailable -= scalerNeed;
+                    mReservedPlanes.emplace(layer->id(), *planeId);
+                    DLOGD_IF(kTagStrategy, "reserved plane: layer %" PRId64 " plane=%d", layer->id(), *planeId);
                 }
             });
 
@@ -493,8 +547,20 @@ StrategyHardwareFirst::dispatchToNewPlane(
     std::shared_ptr<LayerSet> newplane =
             std::make_shared<LayerSet>(layer->featureMask());
 
+    // Check hardware scaler available when shared scaler enabled.
+    // Note: We only check the scaler available count on non-reserved-planes,
+    //       Because we will reserve the scaler along with the hardware plane if need.
+    ScaleFactor_t zoom = computeLayerZoomFactor(layer, constraint.ScreenTransformMatrix);
+    int need = 0;
+    if (constraint.SharedScaler && scalerRequired(zoom)) {
+        if (!target && (mScalerAvailable <= 0)) {
+            return std::pair<int, std::shared_ptr<LayerSet>>(eNoAvailableScaler, nullptr);
+        }
+        need = target ? 0 : 1;
+    }
+
     if (mHungarianAlgo.tryAddLayer(&newplane->mNode, target)) {
-        ScaleFactor_t zoom = computeLayerZoomFactor(layer, constraint.ScreenTransformMatrix);
+        mScalerAvailable -= need;
         newplane->insert(layer, zoom);
         return std::pair<int, std::shared_ptr<LayerSet>>(0, newplane);
     }
@@ -522,11 +588,16 @@ int StrategyHardwareFirst::dispatchToHardware(
     }
 
     // Check whether can handle by hardware
-    if (!soildLayer && constraint.Detector != nullptr) {
+    if (constraint.Detector != nullptr) {
         int error = constraint.Detector->capable(layer);
         if (error != 0) {
-            DLOGD_IF(kTagStrategy, "Hardware not capable: %d", error);
-            return error;
+            if ((error == eTransformError) && isYuvFormat(layer) && isAfbcBuffer(layer)) {
+                // special case for compressed yuv buffer, try DE online rotation
+                DLOGD_IF(kTagStrategy, "continue for DE online rotation");
+            } else {
+                DLOGD_IF(kTagStrategy, "Hardware not capable: %d", error);
+                return error;
+            }
         }
     }
 

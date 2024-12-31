@@ -100,6 +100,23 @@ int RotatorManager::tryUsingHardwareRotator(const std::shared_ptr<Layer>& layer)
     if (!hwRotator.capable(layer)) {
         // can not handle by hardware rotator.
         DLOGE_IF(kTagRotate, "can not handle by hardware rotator");
+
+        /*
+         * When switch video stream from A to B in the same SurfaceView, all the two stream need to
+         * do rotation, and the session is keep the same; The A stream is rotated by G2D, and the B
+         * stream is using AFBC online rotate, The first frame of B strame will try to
+         * getRotatedBuffer, and then get a rotated buffer which is the last frame of A, because we
+         * have not call postTask() for B stream(online rotate), finilly, we present with a wrong
+         * buffer.
+         *
+         * so, reset the session here for workaroud.
+         */
+        std::lock_guard<std::mutex> lock(mSessionLock);
+        hwc2_layer_t id = layer->id();
+        RotateSession* session = getSessionById(id);
+        if (session)
+            session->releaseRotateOutput();
+
         return -1;
     }
 
@@ -370,7 +387,7 @@ void RotateSession::postRotateTask()
 
 int RotateSession::getRotatedBuffer(const OutputBuffer_t** buffer, int* acquireFence)
 {
-    if (mRotateOutput->output) {
+    if (mRotateOutput && mRotateOutput->output) {
         *buffer = mRotateOutput->output.get();
         *acquireFence = mRotateOutput->acquireFence.dup();
         return 0;

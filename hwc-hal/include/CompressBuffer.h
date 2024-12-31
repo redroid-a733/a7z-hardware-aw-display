@@ -31,7 +31,8 @@
     || (TARGET_BOARD_PLATFORM == cupid)   \
     || (TARGET_BOARD_PLATFORM == eros)    \
     || (TARGET_BOARD_PLATFORM == saturn ) \
-    || (TARGET_BOARD_PLATFORM == mercury))
+    || (TARGET_BOARD_PLATFORM == mercury) \
+    || (TARGET_BOARD_PLATFORM == jupiter))
 #define GRALLOC_SUNXI_METADATA_BUF
 #endif
 

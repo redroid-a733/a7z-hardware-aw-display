@@ -214,6 +214,78 @@ int de35x_get_dci(char* data, int size)
 
 }
 
+int de35x_set_dlc(const char* data, int size)
+{
+    const struct hardware_data* hwdat = pq_hardware_data();
+    unsigned long arg[4] = {0};
+
+    if (size < sizeof(dlc_module_param_t)) {
+        dloge("packet size error, size=%d sizeof(para)=%zu", size, sizeof(dlc_module_param_t));
+        return -1;
+    }
+    dloge("dlc packet size=%d sizeof(para)=%zu", size, sizeof(dlc_module_param_t));
+
+    dlc_module_param_t* dlc = malloc(sizeof(dlc_module_param_t));
+    memcpy(dlc, data, sizeof(dlc_module_param_t));
+
+    for (int i = 0; i < DLC_ALL_COUNT; i++) {
+        dloge("dlc->value[%d]=%d", i, dlc->value[i]);
+    }
+    arg[0] = (unsigned long)PQ_DLC;
+    arg[1] = (unsigned long)hwdat->port;
+    arg[2] = (unsigned long)dlc;
+    arg[3] = (unsigned long)sizeof(dlc_module_param_t);
+
+    int ret = pq_ioctl(DISP_PQ_PROC, (unsigned long)arg);
+    if (ret) {
+        dloge("DISP_PQ_PROC PQ_DCI failed: %d port=%d", ret, hwdat->port);
+        free(dlc);
+        return -1;
+    }
+
+    free(dlc);
+    return 0;
+}
+
+int de35x_get_dlc(char* data, int size)
+{
+    const struct hardware_data* hwdat = pq_hardware_data();
+    unsigned long arg[4] = {0};
+
+    if (size < sizeof(dlc_module_param_t)) {
+        dloge("packet size error, size=%d sizeof(para)=%zu", size, sizeof(dlc_module_param_t));
+        return -1;
+    }
+    dloge("dlc packet size=%d sizeof(para)=%zu", size, sizeof(dlc_module_param_t));
+
+    dlc_module_param_t* dlc = malloc(sizeof(dlc_module_param_t));
+    memset(dlc, 0, sizeof(dlc_module_param_t));
+    dlc->id = DLC_CTRL;
+
+    for (int i = 0; i < DLC_ALL_COUNT; i++) {
+        dloge("dlc->value[%d]=%d", i, dlc->value[i]);
+    }
+    arg[0] = (unsigned long)PQ_DLC;
+    arg[1] = (unsigned long)hwdat->port | (1 << 4);
+    arg[2] = (unsigned long)dlc;
+    arg[3] = (unsigned long)sizeof(dlc_module_param_t);
+
+    int ret = pq_ioctl(DISP_PQ_PROC, (unsigned long)arg);
+    if (ret) {
+        dloge("DISP_PQ_PROC PQ_DCI failed: %d port=%d", ret, hwdat->port);
+        free(dlc);
+        return -1;
+    }
+
+    for (int i = 0; i < DLC_ALL_COUNT; i++) {
+        dloge("dlc->value[%d]=%d", i, dlc->value[i]);
+    }
+    memcpy(data, dlc, sizeof(dlc_module_param_t));
+    free(dlc);
+    return 0;
+
+}
+
 int de35x_set_deband(const char* data, int size)
 {
     const struct hardware_data* hwdat = pq_hardware_data();

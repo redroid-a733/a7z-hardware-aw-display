@@ -37,10 +37,9 @@ cc_defaults {
         "liblog",
         "libbinder",
         "libhidlbase",
-//        "libhidltransport",
-        "vendor.display.config@1.0",
         "libdrm",
     ],
+    defaults: ["aw_display_displayconfig_defaults"],
 }
 
 cc_binary {

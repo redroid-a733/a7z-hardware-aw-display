@@ -66,6 +66,11 @@ public:
     const DrmProp& getBlendModeProperty  () const { return mBlendMode;  }
     const DrmProp& getSolidColorProperty () const { return mSolidColor; }
     const DrmProp& getFrontendDataProperty() const { return mFrontendData; }
+    const DrmProp& getRotationProperty() const { return mRotation; }
+    const DrmProp& getColorSpaceProperty() const { return mColorSpace; }
+    const DrmProp& getColorRangeProperty() const { return mColorRange; }
+    const DrmProp& getEotfProperty() const { return mEotf; }
+    const DrmProp& getCompressedImageCropProperty() const { return mCompressedImageCrop; }
 
     struct FeatureInfo {
         uint32_t planeId;
@@ -102,12 +107,19 @@ private:
     DrmProp mSrcH;
     DrmProp mType;
     DrmProp mInFormats;
+    DrmProp mRotation;
 
     DrmProp mZorder;
     DrmProp mAlpha;
     DrmProp mBlendMode;
     DrmProp mSolidColor;
     DrmProp mFrontendData;
+
+    DrmProp mColorSpace;
+    DrmProp mColorRange;
+    DrmProp mEotf;
+
+    DrmProp mCompressedImageCrop;
 
     std::vector<OverlayProps> mOverlayProps;
 

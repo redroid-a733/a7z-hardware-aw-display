@@ -34,41 +34,13 @@ std::unique_ptr<DrmMode> DrmMode::create(
 }
 
 DrmMode::DrmMode()
-    : clock(0),
-      hdisplay(0),
-      hsync_start(0),
-      hsync_end(0),
-      htotal(0),
-      hskew(0),
-      vdisplay(0),
-      vsync_start(0),
-      vsync_end(0),
-      vtotal(0),
-      vscan(0),
-      vrefresh(0),
-      flags(0),
-      type(0),
-      name(0),
+    : mModeInfo({}),
       mBlobId(0)
 {
 }
 
 DrmMode::DrmMode(const DrmMode& rhs)
-    : clock(rhs.clock),
-      hdisplay(rhs.hdisplay),
-      hsync_start(rhs.hsync_start),
-      hsync_end(rhs.hsync_end),
-      htotal(rhs.htotal),
-      hskew(rhs.hskew),
-      vdisplay(rhs.vdisplay),
-      vsync_start(rhs.vsync_start),
-      vsync_end(rhs.vsync_end),
-      vtotal(rhs.vtotal),
-      vscan(rhs.vscan),
-      vrefresh(rhs.vrefresh),
-      flags(rhs.flags),
-      type(rhs.type),
-      name(rhs.name),
+    : mModeInfo(rhs.getModeInfo()),
       mBlobId(rhs.getBlobId())
 {
 }
@@ -81,8 +53,22 @@ DrmMode::~DrmMode()
 std::string DrmMode::toString() const
 {
     char str[64];
-    snprintf(str, sizeof(str), "%dx%d@%.2fHz", hdisplay, vdisplay, DrmMode::refreshRate(this));
+    snprintf(str, sizeof(str), "%dx%d%c@%.2fHz",
+             mModeInfo.hdisplay, mModeInfo.vdisplay,
+             mModeInfo.flags & DRM_MODE_FLAG_INTERLACE ? 'I' : 'P',
+             DrmMode::refreshRate(this));
     return std::string(str);
+}
+
+bool DrmMode::equal(const DrmMode& rhs)
+{
+    drmModeModeInfo modeInfo = rhs.getModeInfo();
+    return !!!memcmp(&modeInfo, &mModeInfo, sizeof(mModeInfo));
+}
+
+bool DrmMode::equal(const drmModeModeInfo& info)
+{
+    return !!!memcmp(&info, &mModeInfo, sizeof(mModeInfo));
 }
 
 } // namespace sunxi

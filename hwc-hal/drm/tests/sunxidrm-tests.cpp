@@ -18,11 +18,17 @@
 
 #include <gtest/gtest.h>
 
+#include <drm_fourcc.h>
 #include <errno.h>
+#include <hardware/gralloc1.h>
+#include <hardware/graphics-sunxi.h>
 #include <libyuv.h>
 #include <sync/sync.h>
 #include <sys/mman.h>
 #include <ui/GraphicBuffer.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+#include <algorithm>
 
 #include "AFBCBufferGen.h"
 #include "Layer.h"
@@ -46,7 +52,7 @@ public:
 
         EXPECT_NE(mMaster.get(), nullptr);
 
-        std::vector<DrmPipeline*> pipelines = mMaster->getPipelines();
+        std::vector<std::shared_ptr<DrmPipeline>> pipelines = mMaster->getPipelines();
         EXPECT_GT(pipelines.size(), 0);
         EXPECT_NE(pipelines[0], nullptr);
         mPipeline = pipelines[0];
@@ -101,7 +107,7 @@ public:
 public:
     std::unique_ptr<DrmClient> mMaster;
     std::vector<DrmPipeline::Info> mPipelineInfos;
-    DrmPipeline* mPipeline{nullptr};
+    std::shared_ptr<DrmPipeline> mPipeline{nullptr};
     uint32_t mPrimaryPlaneId{0};
 
     int mCrtcWidth {0};
@@ -1019,6 +1025,196 @@ TEST_F(SunxiDRMTest, writeback)
     GTEST_COUT << "writeback: " << path << std::endl;
 
     usleep(2 * 1000 * 1000);
+}
+
+TEST_F(SunxiDRMTest, fpsChange)
+{
+    // active pipeline
+    DrmPipeline::AtomicCommitArgs arg;
+    arg.active = true;
+    arg.composition.clear();
+
+    int result = mPipeline->commit(arg);
+    EXPECT_EQ(result, 0);
+
+    if (mPipeline->connector()->type() != DRM_MODE_CONNECTOR_DSI)
+        GTEST_SKIP();
+
+    std::shared_ptr<Layer> layer = createSimpleRGBALayer(mCrtcWidth, mCrtcHeight);
+
+    // present buffer
+    DrmPipeline::AtomicCommitArgs presentArg;
+    presentArg.active.reset();
+
+    LayerData x;
+    x.planeId = mPrimaryPlaneId;
+    x.zorder = 0;
+    x.images.push_back(std::move(std::make_unique<OutputImage>(layer)));
+    presentArg.composition.push_back(std::move(x));
+
+    result = mPipeline->commit(presentArg);
+    EXPECT_EQ(result, 0);
+    EXPECT_GT(presentArg.outFence.get(), -1);
+    usleep(2 * 1000 * 1000);
+
+    // get supported modes
+    uint32_t currentModeId = mPipeline->connector()->getActiveModeId();
+    std::vector<DrmMode> modes = mPipeline->connector()->getSupportedModes();
+    EXPECT_GT(modes.size(), 1);
+    auto itr = std::find_if(modes.begin(), modes.end(),
+            [&](const DrmMode& m) { return m.getBlobId() != currentModeId; });
+    EXPECT_NE(itr, modes.end());
+
+    // switch to new mode
+    presentArg.metadata.mode = itr->getBlobId();
+    presentArg.metadata.seamless = true;
+    result = mPipeline->commit(presentArg);
+    EXPECT_EQ(result, 0);
+    EXPECT_GT(presentArg.outFence.get(), -1);
+    usleep(2 * 1000 * 1000);
+
+    // switch back
+    presentArg.metadata.mode = currentModeId;
+    presentArg.metadata.seamless = true;
+    result = mPipeline->commit(presentArg);
+    EXPECT_EQ(result, 0);
+    EXPECT_GT(presentArg.outFence.get(), -1);
+    usleep(2 * 1000 * 1000);
+}
+
+// copy inmage file into texture buffer
+static int fill_buffer(void* vaddr, const char* img)
+{
+    struct stat statbuff;
+    if (stat(img, &statbuff) < 0) {
+        printf("can not find the image file: %s\n", img);
+        return -1;
+    }
+
+    int size = statbuff.st_size;
+    int fd = open(img, O_RDONLY, 0);
+    if (fd == -1) {
+        printf("Could not open image, %s(%d)\n", strerror(errno), errno);
+        return -1;
+    }
+
+    void* src = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+    if (src == MAP_FAILED) {
+        printf("mmap failed: %sn", strerror(errno));
+        close(fd);
+        return -1;
+    }
+
+    memcpy(vaddr, src, size);
+    munmap(src, size);
+    close(fd);
+    return 0;
+}
+
+static uint64_t get_modifier(buffer_handle_t handle)
+{
+    android::GraphicBufferMapper& mapper = android::GraphicBufferMapper::getInstance();
+    if (mapper.getMapperVersion() < android::GraphicBufferMapper::GRALLOC_4) {
+        printf("GraphicBufferMapper not support getPixelFormatModifier API yet!\n");
+        return -1;
+    }
+
+    uint64_t modifier = 0;
+    auto status = mapper.getPixelFormatModifier(handle, &modifier);
+    if (status != 0) {
+        printf("getPixelFormatModifier return error: %d\n", status);
+        return -1;
+    }
+
+    return modifier;
+}
+
+#define SUNXI_YUV_AFBC_MOD   \
+    DRM_FORMAT_MOD_ARM_AFBC( \
+            AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 | AFBC_FORMAT_MOD_SPARSE | AFBC_FORMAT_MOD_SPLIT)
+
+TEST_F(SunxiDRMTest, presentAFBCVideoFile)
+{
+    DrmPipeline::Info info = mPipeline->getPipelineInfo();
+    auto iter = std::find_if(info.planeFeatures.begin(), info.planeFeatures.end(),
+            [&](const DrmPlane::FeatureInfo& f) {
+                return (f.mask & (ePlaneFeatureVideo | ePlaneFeatureAFBD)) ==
+                       (ePlaneFeatureVideo | ePlaneFeatureAFBD);
+            });
+    if (iter == info.planeFeatures.end())
+        GTEST_SKIP() << "Not any plane support AFBC VIDEO" << std::endl;
+
+    uint32_t afbcPlaneId = iter->planeId;
+
+    int width  = 1920;
+    int height = 1080;
+
+    // allocate yuv afbc buffer
+    const int afbcSurfaceUsage_YUV =
+            android::GraphicBuffer::USAGE_HW_TEXTURE | android::GraphicBuffer::USAGE_HW_RENDER |
+            GRALLOC1_PRODUCER_USAGE_VIDEO_DECODER | GRALLOC_USAGE_PRIVATE_2;
+    android::sp<android::GraphicBuffer> buffer =
+            new android::GraphicBuffer(width, height, HAL_PIXEL_FORMAT_YV12, afbcSurfaceUsage_YUV);
+
+    EXPECT_EQ(buffer->initCheck(), android::OK);
+    EXPECT_EQ(get_modifier(buffer->getNativeBuffer()->handle), SUNXI_YUV_AFBC_MOD);
+
+    // fill afbc data into afbc buffer
+    char* pbuf = NULL;
+    EXPECT_EQ(buffer->lock(GRALLOC_USAGE_SW_WRITE_OFTEN, (void**)(&pbuf)), android::OK);
+    EXPECT_EQ(fill_buffer(pbuf, "res/1080p-8bit-compress-1frames.yuv"), 0);
+    EXPECT_EQ(buffer->unlock(), android::OK);
+
+
+    // active pipeline
+    DrmPipeline::AtomicCommitArgs arg;
+    arg.active = true;
+    arg.composition.clear();
+
+    int result = mPipeline->commit(arg);
+    EXPECT_EQ(result, 0);
+
+    // present android native buffer
+    std::shared_ptr<Layer> layer = std::make_shared<Layer>();
+    layer->setLayerBuffer(buffer->getNativeBuffer()->handle, -1);
+
+    hwc_frect_t crop{0, 0, static_cast<float>(width), static_cast<float>(height)};
+    layer->setLayerSourceCrop(crop);
+    layer->setLayerPlaneAlpha(1.0);
+    layer->setLayerBlendMode(static_cast<int>(HWC2::BlendMode::Coverage));
+
+    HWC2::Transform transforms[4] = {HWC2::Transform::None, HWC2::Transform::Rotate90,
+            HWC2::Transform::Rotate180, HWC2::Transform::Rotate270};
+
+    for (int i = 0; i < 4; i++) {
+        int w = width;
+        int h = height;
+
+        if (transforms[i] == HWC2::Transform::Rotate90 ||
+                transforms[i] == HWC2::Transform::Rotate270)
+            std::swap(w, h);
+
+        w = std::min(w, mCrtcWidth);
+        h = std::min(h, mCrtcHeight);
+
+        layer->setLayerTransform(static_cast<int>(transforms[i]));
+        layer->setLayerDisplayFrame({0, 0, w, h});
+        Layer::updateFeatureMask(layer);
+
+        // commit buffer
+        DrmPipeline::AtomicCommitArgs presentArg;
+        presentArg.active.reset();
+
+        LayerData x;
+        x.planeId = afbcPlaneId;
+        x.zorder = 0;
+        x.images.push_back(std::move(std::make_unique<OutputImage>(layer)));
+        presentArg.composition.push_back(std::move(x));
+
+        result = mPipeline->commit(presentArg);
+        EXPECT_EQ(result, 0);
+        usleep(2 * 1000 * 1000);
+    }
 }
 
 int main(int argc, char *argv[])

@@ -28,6 +28,9 @@ int de35x_get_sharp(char* data, int size);
 int de35x_set_dci(const char *data, int size);
 int de35x_get_dci(char *data, int size);
 
+int de35x_set_dlc(const char *data, int size);
+int de35x_get_dlc(char *data, int size);
+
 int de35x_set_gtm(const char *data, int size);
 int de35x_get_gtm(char *data, int size);
 

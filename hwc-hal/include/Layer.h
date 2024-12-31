@@ -163,6 +163,7 @@ private:
 bool isBlendingLayer(const std::shared_ptr<Layer>& layer);
 bool isViChannelExclusiveRgbFormat(const std::shared_ptr<Layer>& layer);
 bool isYuvFormat(const std::shared_ptr<Layer>& layer);
+bool isNonPremultedFormat(const std::shared_ptr<Layer>& layer);
 bool isSkipLayer(const std::shared_ptr<Layer>& layer);
 bool isSoildLayer(const std::shared_ptr<Layer>& layer);
 bool isPremultLayer(const std::shared_ptr<Layer>& layer);

@@ -51,6 +51,7 @@ public:
     };
 
     std::unique_ptr<Request> createRequest(buffer_handle_t outbuf);
+    std::unique_ptr<Request> disable();
 
 private:
     void loadProperties();

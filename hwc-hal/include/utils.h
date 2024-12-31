@@ -17,6 +17,7 @@
 #pragma once
 
 #include <nativebase/nativebase.h>
+#include <system/graphics-base-v1.0.h>
 
 int bitsPerPixel(int format);
 const char* getHalPixelFormatString(int format);
@@ -40,3 +41,7 @@ static inline std::string toString(const buffer_handle_t& handle) {
     return std::string(buf);
 }
 
+std::string getHalDataspaceString(android_dataspace_t dataspace);
+
+/* return afbc compressed image crop: left_crop, top_crop */
+std::tuple<int, int> getAfbcImageCrop(buffer_handle_t handle);

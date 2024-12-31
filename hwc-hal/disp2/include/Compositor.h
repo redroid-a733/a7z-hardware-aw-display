@@ -21,6 +21,7 @@
 #include <optional>
 #include <thread>
 #include <queue>
+#include <future>
 
 #include "FramerateAuditor.h"
 #include "LayerPlanner.h"
@@ -68,6 +69,9 @@ class CompositionEngine;
 class RotatorManager;
 using Frame = CommitThread::Frame;
 using RefreshCallback = std::function<void()>;
+class PostProcessManager;
+
+typedef struct OutputBuffer OutputBuffer_t;
 
 class Compositor : public FramerateAuditor::OutputFreezedHandler {
 public:
@@ -95,6 +99,7 @@ public:
     void setRefreshCallback(RefreshCallback cb);
     void setForceClientCompositionOnFreezed(bool enable);
     void setCompositionStrategy(int strategy);
+    int setPostprocess(bool enable);
     int freeze(bool freeze);
     void dump(std::string& out);
 
@@ -114,10 +119,20 @@ private:
     void setup3dUiLayer(disp_layer_info2 *layer_info);
     void setup3dVideoLayer(disp_layer_info2 *layer_info);
     StrategyType pickCompositionStrategy() const;
+    const Layer* postprocess(CompositionContext* ctx, std::vector<std::shared_ptr<ChannelConfig>>& configs);
+    void computeRotatedBufferCrop(const Layer* layer, const OutputBuffer_t* rotatedBuf, hwc_rect_t& outcrop);
 
     std::string mDebugName;
     std::shared_ptr<CompositionEngine> mDisplayEngine;
     std::shared_ptr<RotatorManager> mRotator;
+
+    // PostProcess for video layers
+    std::unique_ptr<PostProcessManager> mPostProcess;
+    // mShadowLayer: hosting postprocess output buffer and request mRotator
+    //  for further buffer transform, when the ppBuffer need to rotate.
+    std::shared_ptr<Layer> mShadowLayer = nullptr;
+    bool mRequestDestroy = false;
+    std::packaged_task<void()> mDestroyPostProcessTask;
 
     bool mOutput3D;
     // when mBlankOutput == true, not any frame will send to driver

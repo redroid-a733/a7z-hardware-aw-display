@@ -28,12 +28,14 @@
 #include <gui/ISurfaceComposer.h>
 #include <gui/Surface.h>
 #include <gui/SurfaceComposerClient.h>
+#include <cstdio>
 #include <cstdlib>
 
 #include "Engine.h"
 #include "EGLNativeBufferCache.h"
 #include "private_handle.h"
 
+#include "system/graphics-base-v1.0.h"
 #include "utils.h"
 #include "shader.h"
 
@@ -45,8 +47,8 @@ static float scale_[2]   = {1.0f, 1.0f};
 static int BufferWidht_  = 1920;
 static int BufferHeight_ = 1088;
 static int OutputFormat_ = HAL_PIXEL_FORMAT_YV12;
-const int textureWidth   = 1920;
-const int textureHeight  = 1080;
+static int textureWidth   = 1920;
+static int textureHeight  = 1080;
 
 // source buffer with cpu write mask
 const int sourceImageUsage = android::GraphicBuffer::USAGE_SW_WRITE_OFTEN |
@@ -64,6 +66,7 @@ static android::sp<android::GraphicBuffer> outputSurface;
 // input file format: RGBA_8888 or RGB_888
 static int sourceImageFormat = HAL_PIXEL_FORMAT_RGB_888;
 static std::string sourceImageFile = "/data/test.rgba";
+static std::string outputFileName  = "filename";
 
 // copy inmage file into texture buffer
 static void fillInputBuffer(void* vaddr, int bufsize, const char* img)
@@ -233,17 +236,13 @@ void dumpGraphicBuffer(const char* name, buffer_handle_t buffer)
     printf("dump video buffer: %s\n", path);
 }
 
-// uage: afbc-convert RGB/RGBA filename
+static void parseOptions(int argc, char** argv);
+
+// Usage: afbc-convert <RGB/RGBA> [P010] <filename>
+//        convert YUV420 or P010 AFBC stream data from RGB/RGBA input
 int main(int argc, char** argv)
 {
-    if (argc != 3) {
-        printf("Usage: afbc-convert <RGB|RGBA> <filename>\n");
-        exit(1);
-    }
-
-    sourceImageFile = std::string(argv[2]);
-    if (strcmp("RGBA", argv[1]) == 0)
-        sourceImageFormat = HAL_PIXEL_FORMAT_RGBA_8888;
+    parseOptions(argc, argv);
 
     scale_[0] = 1200.0f / BufferWidht_;
     scale_[1] = 1920.0f / BufferHeight_;
@@ -288,3 +287,63 @@ int main(int argc, char** argv)
     return 0;
 }
 
+static void usage(const char* cmd)
+{
+    fprintf(stderr, "usage: %s -i filename -f <RGB/RGBA> -s wxh -t <YUV/P010> -o wxh output-filename\n", cmd);
+    fprintf(stderr,
+            "options include:\n"
+            "  -i filename  source filename to convert from\n"
+            "  -f RGB/RGBA  source data pixel format, RGB24 or RGBA32\n"
+            "  -t YUV/P010  output pixel format, YUV420 8bit or P010\n"
+            "  -s wxh       source image size in pixel\n"
+            "  -o wxh       output image size in pixel\n");
+}
+
+static void parseOptions(int argc, char** argv)
+{
+    if (argc == 2 && 0 == strcmp(argv[1], "--help")) {
+        usage(argv[0]);
+        exit(0);
+    }
+
+    while (1) {
+        int c = getopt(argc, argv, "i:f:t:s:o:");
+
+        if (c < 0) {
+            if (optind < argc) {
+                outputFileName = argv[optind];
+            }
+            break;
+        }
+
+        switch (c) {
+            case 'i':
+                sourceImageFile = optarg;
+                break;
+            case 'f':
+                if (!strcmp( "RGB", optarg)) sourceImageFormat = HAL_PIXEL_FORMAT_RGB_888;
+                if (!strcmp("RGBA", optarg)) sourceImageFormat = HAL_PIXEL_FORMAT_RGBA_8888;
+                break;
+            case 't':
+                if (!strcmp( "YUV", optarg)) OutputFormat_ = HAL_PIXEL_FORMAT_YV12;
+                if (!strcmp("P010", optarg)) OutputFormat_ = HAL_PIXEL_FORMAT_YCBCR_P010;
+                break;
+            case 's':
+                if (sscanf(optarg, "%dx%d", &textureWidth, &textureHeight) != 2) {
+                    usage(argv[0]);
+                    exit(1);
+                }
+                break;
+            case 'o':
+                if (sscanf(optarg, "%dx%d", &BufferWidht_, &BufferHeight_) != 2) {
+                    usage(argv[0]);
+                    exit(1);
+                }
+                break;
+            default:
+                usage(argv[0]);
+                exit(1);
+                break;
+        }
+    }
+}

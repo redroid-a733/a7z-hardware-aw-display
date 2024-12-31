@@ -721,60 +721,35 @@ int dumpCdcData(struct cdc_dat *dat) {
     return 0;
 }
 
-int de30x_set_cdc(const char* data, int size, int cmd)
+int de20x_set_cdc(const char *data, int size, int cmd)
 {
-    struct cdc_dat dat;
-    unsigned long arg[4] = {0};
-    const struct hardware_data *hwdat = pq_hardware_data();
-    int ret = -1;
-    memcpy(&dat, data, sizeof(struct cdc_dat));
-
-    UNUSED(cmd);
-    if (size != sizeof(struct cdc_dat))
-        dlogw("maybe it's not a cdc package!");
-
-    arg[0] = (unsigned long)hwdat->port;
-    arg[1] = (unsigned long)&dat;
-    arg[2] = (unsigned long)sizeof(struct cdc_dat);
-
-    dumpCdcData(&dat);
-    //drm not support yet
-    ret = ioctl(get_dispdev_fd(), DISP_CDC_SET_DAT, (unsigned long)arg);
-    if (ret) {
-        dloge("DISP_CDC_SET_DAT failed: %d", ret);
-        return -1;
-    }
-
-    return 0;
+	struct cdc_dat dat;
+	unsigned long arg[4] = {0};
+	const struct hardware_data *hwdat = pq_hardware_data();
+	int ret = -1;
+	memcpy(&dat, data, sizeof(struct cdc_dat));
+	UNUSED(cmd);
+	if (size != sizeof(struct cdc_dat))
+		dlogw("maybe it's not a cdc package!");
+	arg[0] = (unsigned long)PQ_CDC;
+	arg[1] = (unsigned long)hwdat->port;
+	arg[2] = (unsigned long)&dat;
+	arg[3] = (unsigned long)sizeof(struct cdc_dat);
+	ret = pq_ioctl(DISP_PQ_PROC, (unsigned long)arg);
+	if (ret) {
+		dloge("DISP_CDC_SET_DAT failed: %d", ret);
+		return -1;
+	}
+	return 0;
 }
 
-int de30x_get_cdc(char *data, int size)
+int de20x_get_cdc(char *data, int size)
 {
-    const struct hardware_data *hwdat = pq_hardware_data();
-    struct cdc_dat dat;
-    //struct payload_head *head = (struct payload_head *)data;
-    unsigned long arg[4] = {0};
-    int ret = -1;
-
-    UNUSED(size);
-
-    arg[0] = (unsigned long)hwdat->port;
-    arg[1] = (unsigned long)&dat;
-    arg[2] = (unsigned long)sizeof(struct cdc_dat);
-
-    //drm not support yet
-    ret = ioctl(get_dispdev_fd(), DISP_CDC_GET_DAT, (unsigned long)arg);
-    if (ret) {
-        dloge("DISP_CDC_GET_DAT failed: %d", ret);
-        return -1;
-    }
-    //dumpCdcData(&dat);
-    memcpy(data, &dat, sizeof(struct cdc_dat));
-
-    return 0;
+	// No need to implement
+	return 0;
 }
 
-int de30x_get_cdc_packet_index(const char *data, int size)
+int de20x_get_cdc_packet_index(const char *data, int size)
 {
     struct cdc_dat dat;
 

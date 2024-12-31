@@ -22,10 +22,13 @@ soong_config_module_type {
         "hwc_enable_hdr",
         "hwc_enable_dramdfs_service",
         "hwc_enable_vrr",
+        "hwc_enable_displayparam",
     ],
     properties: [
         "cflags",
         "shared_libs",
+        "include_dirs",
+        "static_libs",
     ],
 }
 
@@ -43,6 +46,10 @@ soong_config_bool_variable {
 
 soong_config_bool_variable {
     name: "hwc_enable_vrr",
+}
+
+soong_config_bool_variable {
+    name: "hwc_enable_displayparam",
 }
 
 libhwc3_platform_rules {
@@ -70,6 +77,16 @@ libhwc3_platform_rules {
     }
 }
 
+libhwc3_platform_rules {
+    name: "libhwc3_displayparam_defaults",
+    soong_config_variables: {
+        hwc_enable_displayparam: {
+            cflags: ["-DHWC_DISPPARAM_SUPPORTED"],
+            include_dirs: ["hardware/aw/display/libdisplayparam"],
+            static_libs: ["libdisplayparameter"],
+        },
+    }
+}
 
 libhwc3_platform_rules {
     name: "libhwc3_drmkms_backend_defaults",
@@ -169,6 +186,7 @@ cc_library_static {
         "common/utils.cpp",
         "common/FramerateAuditor.cpp",
         "common/Formats.cpp",
+        "common/ConfigManager.cpp",
 
         "strategy/Strategy.cpp",
         "vendorservice/general/VendorServiceAdapter.cpp",
@@ -204,6 +222,7 @@ cc_library_static {
     shared_libs: [
         "libdisplayconfig",
         "vendor.display.config@1.0-impl",
+        "libhwc-postprocess",
     ],
 
     local_include_dirs: ["strategy", "dramdfs"],
@@ -272,7 +291,7 @@ cc_library_static {
     defaults: ["libhwc3_default_rules"],
 
     static_libs: [
-        "vendor.display.config@1.0-drm-impl",
+        "vendor.display.config-V1-service",
     ],
 }
 

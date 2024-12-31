@@ -37,7 +37,6 @@ cc_defaults {
         "liblog",
         "libbinder",
         "libhidlbase",
-        "vendor.display.config@1.0",
     ],
 
     static_libs: [
@@ -47,7 +46,7 @@ cc_defaults {
 
 cc_binary {
     name: "hwcdebug",
-    defaults: ["hwcdebug_defaults", "sunxidisplayconfig_defaults", "libhwc3_drmkms_backend_defaults"],
+    defaults: ["hwcdebug_defaults", "sunxidisplayconfig_defaults", "libhwc3_drmkms_backend_defaults", "aw_display_displayconfig_defaults"],
     shared_libs: ["libion", "libpng", "libyuv"],
 
     srcs: [

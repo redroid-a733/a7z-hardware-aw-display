@@ -152,8 +152,9 @@ TEST_F(PostProcessTest, requestPostProcess_NV21)
     layer->setLayerSourceCrop(crop);
     layer->setLayerDisplayFrame(hwc_rect{0, 0, w, h});
 
+    hwc_rect_t viewport{0, 0, 1200, 2000};
     sunxi::PostProcess::Output output;
-    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer), 0);
+    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer, viewport), 0);
     EXPECT_EQ(mPostProcessManager->getPostProcessOutput(output), 0);
 
     EXPECT_EQ(output.format, buffer->getPixelFormat());
@@ -184,8 +185,9 @@ TEST_F(PostProcessTest, requestPostProcess_YV12)
     layer->setLayerSourceCrop(crop);
     layer->setLayerDisplayFrame(hwc_rect{0, 0, w, h});
 
+    hwc_rect_t viewport{0, 0, 1200, 2000};
     sunxi::PostProcess::Output output;
-    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer), 0);
+    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer, viewport), 0);
     EXPECT_EQ(mPostProcessManager->getPostProcessOutput(output), 0);
 
     EXPECT_EQ(output.format, buffer->getPixelFormat());
@@ -219,8 +221,9 @@ TEST_F(PostProcessTest, requestPostProcess_COPY)
     layer->setLayerSourceCrop(crop);
     layer->setLayerDisplayFrame(hwc_rect{0, 0, w, h});
 
+    hwc_rect_t viewport{0, 0, 1200, 2000};
     sunxi::PostProcess::Output output;
-    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer), 0);
+    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer, viewport), 0);
     EXPECT_EQ(mPostProcessManager->getPostProcessOutput(output), 0);
 
     EXPECT_EQ(output.format, buffer->getPixelFormat());
@@ -254,8 +257,9 @@ TEST_F(PostProcessTest, requestPostProcess_AISR)
     layer->setLayerSourceCrop(crop);
     layer->setLayerDisplayFrame(hwc_rect{0, 0, w, h});
 
+    hwc_rect_t viewport{0, 0, 1200, 2000};
     sunxi::PostProcess::Output output;
-    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer), 0);
+    EXPECT_EQ(mPostProcessManager->tryPostProcess(layer, viewport), 0);
     EXPECT_EQ(mPostProcessManager->getPostProcessOutput(output), 0);
 
     EXPECT_EQ(output.format, buffer->getPixelFormat());

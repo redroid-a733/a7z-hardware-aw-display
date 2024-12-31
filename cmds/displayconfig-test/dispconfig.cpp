@@ -1,30 +1,135 @@
 
 #include <getopt.h>
 #include <stdio.h>
-#include <vendor/display/config/1.0/IDisplayConfig.h>
 
 #include <drm_fourcc.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
 #include "modes.h"
+
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+#include <aidl/vendor/display/config/IDisplayConfig2.h>
+#include <android/binder_manager.h>
+using AidlDispConfig = aidl::vendor::display::config::IDisplayConfig2;
+
+using ::aidl::vendor::display::config::Dataspace;
+using ::aidl::vendor::display::config::DrmConnectorInfo;
+using ::aidl::vendor::display::config::DrmModeInfo;
+using ::aidl::vendor::display::config::EnhanceItem;
+using ::aidl::vendor::display::config::IDisplayConfig2;
+using ::aidl::vendor::display::config::LayerMode;
+using ::aidl::vendor::display::config::ScreenMargin;
+using ::aidl::vendor::display::config::PixelFormat;
+
+class Client {
+public:
+    Client() : mRetCode(0) {
+        std::string instance = std::string(AidlDispConfig::descriptor) + "/default";
+        std::shared_ptr<AidlDispConfig> service = AidlDispConfig::fromBinder(
+                ndk::SpAIBinder(AServiceManager_waitForService(instance.c_str())));
+        if (!service) {
+            fprintf(stderr, "can't get AIDL service IDisplayConfig2\n");
+        }
+        mDisplayConfig = service;
+    }
+
+    std::vector<uint32_t> getSupportedModes(int display);
+    int getConnectorInfo(int display, DrmConnectorInfo* info);
+    std::string backend();
+    int setMode(int display, const DrmModeInfo& mode);
+    int setEnhanceComponent(int display, EnhanceItem item, int value);
+
+    void switchMode(int display, int mode)     { mDisplayConfig->setActiveMode(display, mode, &mRetCode); }
+    void set3DLayerMode(int display, int mode) { mDisplayConfig->set3DLayerMode(display, static_cast<LayerMode>(mode), &mRetCode); };
+    bool support3D(int display)                       { bool support = false; mDisplayConfig->supported3D(display, &support); return support; }
+    Dataspace getDataspaceMode(int display)           { Dataspace ret; mDisplayConfig->getDataspaceMode(display, &ret); return ret; }
+    int setDataspaceMode(int display, Dataspace mode) { mRetCode = 0; mDisplayConfig->setDataspaceMode(display, mode, &mRetCode); return mRetCode; }
+    int getMaxLuminance(int display)           { mRetCode = 0; mDisplayConfig->getMaxLuminance(display, &mRetCode); return mRetCode; }
+    int setMaxLuminance(int display, int maxluminance) { mRetCode = 0; mDisplayConfig->setMaxLuminance(display, maxluminance, &mRetCode); return mRetCode; }
+    PixelFormat getPixelFormat(int display)           { PixelFormat format; mDisplayConfig->getPixelFormat(display, &format); return format; }
+    int setPixelFormat(int display, PixelFormat f)    { mRetCode = 0; mDisplayConfig->setPixelFormat(display, f, &mRetCode); return mRetCode; }
+    int replugin(void)                                { mRetCode = 0; mDisplayConfig->forceRepluginExternalDisplay(&mRetCode); return mRetCode; }
+    int setOutputMargin(int display, ScreenMargin margin) { mRetCode = 0; mDisplayConfig->setScreenMargin(display, margin, &mRetCode); return mRetCode; }
+    void dump();
+
+private:
+    int mRetCode;
+    std::shared_ptr<AidlDispConfig> mDisplayConfig;
+};
+
+std::vector<uint32_t> Client::getSupportedModes(int display)
+{
+    // TODO
+    (void)display;
+    std::vector<uint32_t> outmodes;
+    outmodes.clear();
+    return outmodes;
+}
+
+int Client::getConnectorInfo(int display, DrmConnectorInfo* info)
+{
+    auto status = mDisplayConfig->getConnectorInfo(display, info);
+    if (!status.isOk()) {
+        return -1;
+    }
+    return 0;
+}
+
+std::string Client::backend()
+{
+    std::string out;
+    mDisplayConfig->backend(&out);
+    return out;
+}
+
+int Client::setMode(int display, const DrmModeInfo& mode)
+{
+    int ret = 0;
+    mDisplayConfig->setMode(display, mode, &ret);
+    return ret;
+}
+
+int Client::setEnhanceComponent(int display, EnhanceItem item, int value)
+{
+    int ret = 0;
+    mDisplayConfig->setEnhanceComponent(display, item, value, &ret);
+    return ret;
+}
+
+void Client::dump()
+{
+    std::string info;
+    mDisplayConfig->dumpDebugInfo(&info);
+    printf("%s\n", info.c_str());
+}
+
+#else
+#include <vendor/display/config/1.0/IDisplayConfig.h>
 #include "vendor/display/config/1.0/types.h"
 
-using ::vendor::display::config::V1_0::IDisplayConfig;
-using ::vendor::display::config::V1_0::LayerMode;
+using android::hardware::hidl_string;
+using android::hardware::hidl_vec;
 using ::vendor::display::config::V1_0::Dataspace;
-using ::vendor::display::config::V1_0::ScreenMargin;
 using ::vendor::display::config::V1_0::DevicePriority;
 using ::vendor::display::config::V1_0::DrmConnectorInfo;
 using ::vendor::display::config::V1_0::DrmModeInfo;
-using android::hardware::hidl_string;
-using android::hardware::hidl_vec;
+using ::vendor::display::config::V1_0::EnhanceItem;
+using ::vendor::display::config::V1_0::IDisplayConfig;
+using ::vendor::display::config::V1_0::LayerMode;
+using ::vendor::display::config::V1_0::PixelFormat;
+using ::vendor::display::config::V1_0::ScreenMargin;
 
 class Client {
 public:
     Client() : mDisplayConfig(IDisplayConfig::getService()) { }
 
     std::vector<uint32_t> getSupportedModes(int display);
+    int getConnectorInfo(int display, DrmConnectorInfo* info);
+    std::string backend();
+    int setMode(int display, const DrmModeInfo& mode);
+    int setEnhanceComponent(int display, EnhanceItem item, int value);
+
     void switchMode(int display, int mode)     { mDisplayConfig->setActiveMode(display, mode); }
     void set3DLayerMode(int display, int mode) { mDisplayConfig->set3DLayerMode(display, static_cast<LayerMode>(mode)); };
     bool support3D(int display)                       { return mDisplayConfig->supported3D(display); }
@@ -57,6 +162,33 @@ std::vector<uint32_t> Client::getSupportedModes(int display)
     return outmodes;
 }
 
+int Client::getConnectorInfo(int display, DrmConnectorInfo* out)
+{
+    int ret = 0;
+    mDisplayConfig->getConnectorInfo(display, [&](int32_t error, const DrmConnectorInfo& info) {
+        ret = error;
+        *out = info;
+    });
+    return ret;
+}
+
+std::string Client::backend()
+{
+    std::string out;
+    mDisplayConfig->backend([&](const hidl_string& name) { out = name; });
+    return out;
+}
+
+int Client::setMode(int display, const DrmModeInfo& mode)
+{
+    return mDisplayConfig->setMode(display, mode);
+}
+
+int Client::setEnhanceComponent(int display, EnhanceItem item, int value)
+{
+    return mDisplayConfig->setEnhanceComponent(display, item, value);
+}
+
 void Client::dump() {
     hidl_string info;
     mDisplayConfig->dumpDebugInfo(
@@ -65,6 +197,8 @@ void Client::dump() {
         });
     printf("%s\n", info.c_str());
 }
+
+#endif
 
 struct usropt {
     int printmodes;
@@ -145,7 +279,7 @@ static void parseOpt(int argc, char** argv)
     int option_index = 0;
 
     while (1) {
-        c = getopt_long(argc, argv, "prdo:s:l:c:n:f:m:P:h", long_options, &option_index);
+        c = getopt_long(argc, argv, "pdo:s:l:c:n:f:m:P:hr", long_options, &option_index);
         if (c == EOF)
             break;
         switch (c) {
@@ -324,23 +458,19 @@ const char* util_lookup_connector_type_name(unsigned int type)
 
 static float getRefreshRate(const DrmModeInfo& mode)
 {
-    return 1000.0f * mode.clock / ((float)mode.vtotal * (float)mode.htotal);
+    if (mode.flags & DRM_MODE_FLAG_INTERLACE)
+        return 1000.0f * mode.clock * 2 / ((float)mode.vtotal * (float)mode.htotal);
+    else
+        return 1000.0f * mode.clock / ((float)mode.vtotal * (float)mode.htotal);
 }
 
 static int printDrmConnectorInfo(Client& hwclient)
 {
-    int ret;
     DrmConnectorInfo cinfo;
 
-    hwclient.getService()->getConnectorInfo(
-            inputopt.display, [&](int32_t error, const DrmConnectorInfo& info) {
-                ret = error;
-                cinfo = info;
-            });
-
-    if (ret) {
+    if (hwclient.getConnectorInfo(inputopt.display, &cinfo) != 0) {
         printf("getConnectorInfo failed, fallback to disp2 getSupportedModes\n");
-        return ret;
+        return -1;
     }
 
     printf("Display.%d %s %s mode=%d\n\n", inputopt.display,
@@ -358,13 +488,12 @@ static int printDrmConnectorInfo(Client& hwclient)
 
 static int setConnectorMode(Client& hwclient)
 {
-    std::string backend;
-    hwclient.getService()->backend([&](const hidl_string& name) { backend = name; });
+    std::string backend = hwclient.backend();
 
     if (backend.compare("DRM/KMS") == 0) {
         DrmModeInfo m;
         m.id = inputopt.newmode;
-        return hwclient.getService()->setMode(inputopt.display, m);
+        return hwclient.setMode(inputopt.display, m);
     }
 
     return -1;
@@ -441,6 +570,9 @@ int main(int argc, char** argv) {
         hwclient.setOutputMargin(inputopt.display, margin);
     }
 
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+    /* TODO */
+#else
     if ((inputopt.priority[0] != 0) || (inputopt.priority[1] != 0)
 		|| (inputopt.priority[2] != 0) || (inputopt.priority[3] != 0)) {
         DevicePriority priority;
@@ -452,45 +584,43 @@ int main(int argc, char** argv) {
 			                                      priority.extend1, priority.extend2);
         hwclient.setDevicePriority(priority);
     }
+#endif
 
     if (inputopt.replugin) {
         int ret = hwclient.replugin();
         printf("force external display plug-out and plug-in again %s\n", ret==0 ? "success" : "failed");
     }
 
-
     if (inputopt.brightness > 0) {
-        int ret = hwclient.getService()->setEnhanceComponent(inputopt.display,
-                vendor::display::config::V1_0::EnhanceItem::ENHANCE_BRIGHT,
-                inputopt.brightness);
+        int ret = hwclient.setEnhanceComponent(
+                inputopt.display, EnhanceItem::ENHANCE_BRIGHT, inputopt.brightness);
         printf("set display.%d saturation ret: %d\n", inputopt.display, ret);
     }
     if (inputopt.saturation > 0) {
-        int ret = hwclient.getService()->setEnhanceComponent(inputopt.display,
-                vendor::display::config::V1_0::EnhanceItem::ENHANCE_SATURATION,
-                inputopt.saturation);
+        int ret = hwclient.setEnhanceComponent(
+                inputopt.display, EnhanceItem::ENHANCE_SATURATION, inputopt.saturation);
         printf("set display.%d saturation ret: %d\n", inputopt.display, ret);
     }
     if (inputopt.contrast > 0) {
-        int ret = hwclient.getService()->setEnhanceComponent(inputopt.display,
-                vendor::display::config::V1_0::EnhanceItem::ENHANCE_CONTRAST, inputopt.contrast);
+        int ret = hwclient.setEnhanceComponent(
+                inputopt.display, EnhanceItem::ENHANCE_CONTRAST, inputopt.contrast);
         printf("set display.%d contrast ret: %d\n", inputopt.display, ret);
     }
     if (inputopt.temperature >= 0) {
-        int ret = hwclient.getService()->setEnhanceComponent(inputopt.display,
-                vendor::display::config::V1_0::EnhanceItem::ENHANCE_COLOR_TEMPERATURE,
-                inputopt.temperature);
+        int ret = hwclient.setEnhanceComponent(
+                inputopt.display, EnhanceItem::ENHANCE_COLOR_TEMPERATURE, inputopt.temperature);
         printf("set display.%d color temperatu ret: %d\n", inputopt.display, ret);
     }
     if (inputopt.aisr >= 0) {
-        int ret = hwclient.getService()->setEnhanceComponent(inputopt.display,
-                vendor::display::config::V1_0::EnhanceItem::ENHANCE_AISR, inputopt.aisr);
+        int ret = hwclient.setEnhanceComponent(
+                inputopt.display, EnhanceItem::ENHANCE_AISR, inputopt.aisr);
         printf("set display.%d AISR(%d) ret: %d\n", inputopt.display, inputopt.aisr, ret);
     }
     if (inputopt.whitepoint != 0) {
-        int ret = hwclient.getService()->setEnhanceComponent(inputopt.display,
-                vendor::display::config::V1_0::EnhanceItem::ENHANCE_sRGB_White_Point, inputopt.whitepoint);
-        printf("set display.%d White Point 0x%08x ret: %d\n", inputopt.display, inputopt.whitepoint, ret);
+        int ret = hwclient.setEnhanceComponent(
+                inputopt.display, EnhanceItem::ENHANCE_sRGB_White_Point, inputopt.whitepoint);
+        printf("set display.%d White Point 0x%08x ret: %d\n", inputopt.display, inputopt.whitepoint,
+                ret);
     }
     return 0;
 }

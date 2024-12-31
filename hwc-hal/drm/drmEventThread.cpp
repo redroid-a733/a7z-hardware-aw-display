@@ -28,6 +28,7 @@
 #include <hardware/hardware.h>
 #include <hardware/hwcomposer.h>
 #include <log/log.h>
+#include <string.h>
 #include <xf86drm.h>
 
 namespace sunxi {
@@ -36,6 +37,10 @@ DrmEventThread::DrmEventThread(DrmClient& drm) : mDrmClient(drm) {}
 
 void DrmEventThread::init()
 {
+    if (pipe2(mPipeFds, O_NONBLOCK) != 0) {
+        DLOGW("pipe2 failed: %s", strerror(errno));
+        mPipeFds[0] = mPipeFds[1] = -1;
+    }
     mThread = std::thread(&DrmEventThread::threadLoop, this);
     pthread_setname_np(mThread.native_handle(), "Event-Thread");
 }
@@ -44,7 +49,10 @@ void DrmEventThread::stop()
 {
     DLOGI("stop DrmEventThread ...");
     mTerminate = true;
+    write(mPipeFds[1], mPipeFds, 1);
     mThread.join();
+    close(mPipeFds[0]);
+    close(mPipeFds[1]);
 }
 
 int DrmEventThread::ueventInit()
@@ -77,7 +85,7 @@ int DrmEventThread::ueventInit()
 
 void DrmEventThread::registerHotplugHandler(DrmEventHandler* handler)
 {
-    mHotplugHandler.reset(handler);
+    mHotplugHandler = handler;
 }
 
 void DrmEventThread::ueventHandler()
@@ -130,11 +138,17 @@ void DrmEventThread::threadLoop()
 
     while (!mTerminate) {
         fd_set fds;
+        int nfds = mUeventFd.get() + 1;
+
         FD_ZERO(&fds);
         FD_SET(mUeventFd.get(), &fds);
+        if (mPipeFds[0] >= 0) {
+            FD_SET(mPipeFds[0], &fds);
+            nfds = std::max(nfds, mPipeFds[0] + 1);
+        }
 
         struct timeval timeout = {.tv_sec = 3, .tv_usec = 0};
-        int ret = select(mUeventFd + 1, &fds, nullptr, nullptr, &timeout);
+        int ret = select(nfds, &fds, nullptr, nullptr, &timeout);
         if (ret == -1) {
             DLOGW("DrmEventThread select error !");
             continue;

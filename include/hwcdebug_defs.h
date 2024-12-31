@@ -31,6 +31,7 @@ enum HwcDebugVendorCmd {
     FREEZE_OUTPUT = 0,
     AUTOSWITCH_COMPOSITION = 1,
     SET_COMPOSITION_STRATEGY = 2,
+    HOTPLUG_EVENT_INJECT = 3,
 };
 
 #endif

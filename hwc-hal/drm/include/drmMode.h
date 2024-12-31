@@ -39,51 +39,29 @@ public:
     explicit DrmMode(const DrmMode& rhs);
     ~DrmMode();
 
-    const uint32_t clock;
-    const uint16_t hdisplay;
-    const uint16_t hsync_start;
-    const uint16_t hsync_end;
-    const uint16_t htotal;
-    const uint16_t hskew;
-    const uint16_t vdisplay;
-    const uint16_t vsync_start;
-    const uint16_t vsync_end;
-    const uint16_t vtotal;
-    const uint16_t vscan;
-    const uint32_t vrefresh;
-    const uint32_t flags;
-    const uint32_t type;
-    const std::string name;
-
     uint32_t getBlobId() const { return mBlobId; }
+    const drmModeModeInfo getModeInfo() const { return mModeInfo; }
     std::string toString() const;
 
-    static float refreshRate(const DrmMode* m) {
-        return ceil(1000.0f * m->clock / ((float)m->vtotal * (float)m->htotal));
-    }
+    bool equal(const DrmMode& rhs);
+    bool equal(const drmModeModeInfo& info);
 
+    static float refreshRate(const DrmMode* m) {
+        const drmModeModeInfo info = m->getModeInfo();
+        if (info.flags & DRM_MODE_FLAG_INTERLACE)
+            return round(1000.0f * info.clock * 2 / ((float)info.vtotal * (float)info.htotal));
+        else
+            return round(1000.0f * info.clock / ((float)info.vtotal * (float)info.htotal));
+    }
     static int64_t periodNanos(const DrmMode* m) { return 1000000000ULL / DrmMode::refreshRate(m); }
 
 private:
     DrmMode(const drmModeModeInfo& info, uint32_t blobId)
-          : clock(info.clock),
-            hdisplay(info.hdisplay),
-            hsync_start(info.hsync_start),
-            hsync_end(info.hsync_end),
-            htotal(info.htotal),
-            hskew(info.hskew),
-            vdisplay(info.vdisplay),
-            vsync_start(info.vsync_start),
-            vsync_end(info.vsync_end),
-            vtotal(info.vtotal),
-            vscan(info.vscan),
-            vrefresh(info.vrefresh),
-            flags(info.flags),
-            type(info.type),
-            name(info.name),
+          : mModeInfo(info),
             mBlobId(blobId)
     { }
 
+    const drmModeModeInfo mModeInfo;
     const uint32_t mBlobId;
 };
 

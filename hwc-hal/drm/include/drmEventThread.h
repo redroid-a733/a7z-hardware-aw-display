@@ -54,7 +54,10 @@ private:
     bool mTerminate{false};
     android::base::unique_fd mUeventFd;
     DrmClient& mDrmClient;
-    std::unique_ptr<DrmEventHandler> mHotplugHandler;
+    DrmEventHandler* mHotplugHandler;
+
+    // use pipe to terminate sleep thread
+    int mPipeFds[2];
 };
 
 } // namespace sunxi

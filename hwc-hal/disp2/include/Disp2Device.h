@@ -42,6 +42,7 @@ public:
     const char* name() override;
     const Config& getDefaultConfig() override;
     int getRefreshRate() override;
+    int getActiveConfig() override;
     void prepare(CompositionContext* ctx) override;
     void commit (CompositionContext* ctx) override;
     int32_t setPowerMode(int32_t mode) override;
@@ -60,6 +61,7 @@ public:
     void setRotatorManager(const std::shared_ptr<RotatorManager>& rotator);
     void setForceClientCompositionOnFreezed(bool enable);
     void setCompositionStrategy(int strategy);
+    void setPostprocess(int enable);
     int freezeOuput(bool freeze);
 
     // add for homlet platform
@@ -79,6 +81,8 @@ public:
             int64_t /*desiredTimeNanos*/, hwc_vsync_period_change_timeline_t& /*out*/) { return HWC2::Error::BadConfig; }
 
     int getDisplayConfigurations(std::vector<DisplayConfig>* out) override;
+    int getLegacyDisplayConfigs(std::vector<Config>* out) override;
+    int getCurrentDisplayConfiguration(DisplayConfig* out) override;
 
 private:
     void latchOutputState();

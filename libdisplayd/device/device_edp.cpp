@@ -92,7 +92,12 @@ int EdpDevice::performDefaultConfig(int enable)
 
     dumpDeviceConfig("Old config", &config);
     if (dirty) {
+        hwcBlank(1);
         setDeviceConfig(&newconfig);
+        setClientDisplayOutputInfo(getDeviceOutputWidth(),
+                                   getDeviceOutputHeight(),
+                                   getDeviceFps());
+        hwcBlank(0);
         dumpDeviceConfig("New config", &newconfig);
     }
 

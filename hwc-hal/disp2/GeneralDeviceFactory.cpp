@@ -373,6 +373,7 @@ DeviceBase::Config GeneralDeviceFactory::makeLcdDefaultConfig() const
         .height = 720,
         .dpix = 160 * 1000,
         .dpiy = 160 * 1000,
+        .vsyncPeriodNanos = 1000000000ULL / 60,
         .refreshRate = 60,
     };
     struct fb_var_screeninfo info;
@@ -397,6 +398,7 @@ DeviceBase::Config GeneralDeviceFactory::makeLcdDefaultConfig() const
         DLOGE("invalid refresh rate, assuming 60 Hz");
         config.refreshRate = 60;
     }
+    config.vsyncPeriodNanos = 1000000000ULL / config.refreshRate;
 
     DLOGD("lcd info: %dx%d %dHz", info.xres, info.yres, config.refreshRate);
 
@@ -490,6 +492,7 @@ DeviceBase::Config GeneralDeviceFactory::makeConfigFromHardwareInfo(struct Devic
         .height = 720,
         .dpix = 160 * 1000,
         .dpiy = 160 * 1000,
+        .vsyncPeriodNanos = 1000000000ULL / 60,
         .refreshRate = 60,
     };
 
@@ -615,6 +618,20 @@ int GeneralDeviceFactory::setCompositionStrategy(int display, int strategy)
     if (device != nullptr) {
         Disp2Device *disp2dev = static_cast<Disp2Device *>(device.get());
         disp2dev->setCompositionStrategy(strategy);
+        return 0;
+    }
+    DLOGW("Can't found display %d", display);
+    return -ENODEV;
+}
+
+int GeneralDeviceFactory::setPostprocess(int display, int enable)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    std::shared_ptr<DeviceBase> device = findDevice(display);
+
+    if (device != nullptr) {
+        Disp2Device *disp2dev = static_cast<Disp2Device *>(device.get());
+        disp2dev->setPostprocess(enable);
         return 0;
     }
     DLOGW("Can't found display %d", display);

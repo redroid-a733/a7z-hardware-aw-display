@@ -106,18 +106,23 @@ void drmVsyncThread::handleVsyncEvent(int64_t timestamp)
         eventHandler->onVsync(token, timestamp);
 }
 
-static void vblank_handler(int fd, unsigned int frame, unsigned int sec, unsigned int usec,
-                           void* /*data*/)
+static int __request_vblank(int fd)
 {
-    constexpr int64_t kOneSecondNs = 1LL * 1000 * 1000 * 1000;
     drmVBlank vbl;
-
     vbl.request.type = (drmVBlankSeqType)(DRM_VBLANK_RELATIVE | DRM_VBLANK_EVENT);
     vbl.request.sequence = 1;
     vbl.request.signal = 0;
 
-    drmWaitVBlank(fd, &vbl);
+    return drmWaitVBlank(fd, &vbl);
+}
+
+static void vblank_handler(
+        int fd, unsigned int frame, unsigned int sec, unsigned int usec, void* /*data*/)
+{
+    constexpr int64_t kOneSecondNs = 1LL * 1000 * 1000 * 1000;
+
     int64_t timestamp = (int64_t)sec * kOneSecondNs + (int64_t)usec * 1000;
+    DLOGD_IF(kTagVSync, "vblank event: seqp=%d ts=%" PRId64, frame, timestamp);
     drm_vsync_->handleVsyncEvent(timestamp);
 }
 
@@ -132,16 +137,6 @@ void drmVsyncThread::pollThreadLoop()
     evctx.vblank_handler = vblank_handler;
     evctx.page_flip_handler = NULL;
 
-    // request a vblank event befor poll !!!
-    drmVBlank vbl;
-    vbl.request.type = (drmVBlankSeqType)(DRM_VBLANK_RELATIVE | DRM_VBLANK_EVENT);
-    vbl.request.sequence = 1;
-    vbl.request.signal = 0;
-    int ret = drmWaitVBlank(mFd, &vbl);
-    if (ret != 0) {
-        DLOGE("drmWaitVBlank (relative, event) failed ret: %i, %s", ret, strerror(errno));
-    }
-
     while (!mTerminate) {
         { // scope of the mMutex
             std::unique_lock<std::mutex> lock(mMutex);
@@ -150,7 +145,14 @@ void drmVsyncThread::pollThreadLoop()
             }
         }
 
-        struct timeval timeout = {.tv_sec = 3, .tv_usec = 0};
+        // request a vblank event befor poll !!!
+        int reqerr = __request_vblank(mFd);
+        if (reqerr != 0) {
+            DLOGE_IF(kTagVSync, "drmWaitVBlank (relative, event) failed ret: %i, %s", reqerr,
+                    strerror(errno));
+        }
+
+        struct timeval timeout = {.tv_sec = 0, .tv_usec = 50*1000};
         fd_set fds;
 
         FD_ZERO(&fds);

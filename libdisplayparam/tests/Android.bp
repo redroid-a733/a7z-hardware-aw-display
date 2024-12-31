@@ -1,0 +1,32 @@
+cc_test {
+    name: "sunxidisplayparam-tests",
+    srcs: [
+        "displayParam_tests.cpp",
+    ],
+
+    include_dirs: [
+        "hardware/aw/display/libdisplayparam/"
+    ],
+
+    static_libs: [
+        "libdisplayparameter",
+    ],
+    shared_libs: ["liblog"],
+
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wunused",
+        "-Wno-unused-parameter",
+        "-Wno-unused-private-field",
+        "-Wno-unused-function",
+        "-Wthread-safety",
+        "-Wunreachable-code",
+    ],
+
+    header_libs: [
+        "libdrm_headers",
+    ],
+
+    vendor: true,
+}

@@ -28,6 +28,7 @@ namespace sunxi {
 
 class DrmHwcProxy;
 class DrmDisplay;
+class FakeDisplay;
 class HotplugEventListener;
 
 class DrmDeviceFactory: public IDeviceFactory, public IVendorInterface {
@@ -47,8 +48,9 @@ public:
     int updateConnectedDevices(std::vector<DeviceInfo *>& devices) override;
     int blankDevice(int display, bool enabled) override;
     int setDeviceOutputInfo(int display, int xres, int yres, int refreshRate) override;
-    int setDeviceOutputMargin(int display, int l, int r, int t, int b) override;
-    int setDataSpace(int display, int dataspace) override;
+    int setDeviceOutputMargin(int displayId, int l, int r, int t, int b) override;
+    int getDeviceOutputMargin(int displayId, int *l, int *r, int *t, int *b);
+    int setDataSpace(int displayId, int dataspace) override;
     int setDisplaydCb(void*) override;
     int set3DMode(int display, int mode) override;
     int setDeviceLayerMode(int display, int mode) override;
@@ -60,6 +62,12 @@ public:
     int setWhitePoint(int display, hwc_color_t whitepoint);
     int writeback(int display, buffer_handle_t outbuf, int* fence);
     int setMode(int displayId, uint32_t modeBlobId, const drmModeModeInfoPtr);
+    int setPixelFormat(int displayId, int pixelFormat);
+    int setDynamicRange(int displayId, int dynamicRange);
+    int setSmartBacklight(int display, bool enable);
+    int setSmartBacklightDemo(int displayId, bool enable);
+
+    int hotplugEventInject(int display, int connected);
 
     /*
      * DeviceVisitor: lambda function to visit DrmDisplay outside DrmDeviceFactory.
@@ -73,6 +81,7 @@ public:
 
     // we should public displayconfig service only after device init finish.
     int32_t publicVendorService() override;
+    void setDeviceManager(DeviceManager* devmgr) override { mDeviceManager = devmgr; }
 
     // dump info interfalce for debugging purposes,
     // call by "dumpsys SurfaceFlinger"
@@ -81,22 +90,27 @@ public:
 private:
     int bringupDevices();
     std::shared_ptr<DrmDisplay> getDisplayByLogicalIdLocked(int displayId);
-    std::shared_ptr<DrmDisplay> createDisplay(DrmPipeline* pipeline);
+    std::shared_ptr<DrmDisplay> createDisplay(std::shared_ptr<DrmPipeline>& pipeline);
+    std::shared_ptr<FakeDisplay> createFakeDisplay(void);
     void updateDisplays();
+
+    int updateDisplays2();
+    std::future<int> scheduleDisplayUpdate();
 
     const static int MaxDisplayCount = 2;
     std::unordered_map<int32_t, std::shared_ptr<DrmDisplay>> mConnectedDisplays;
+    std::shared_ptr<FakeDisplay> mFakeDisplay{nullptr};
     DeviceChangedListener* mListener;
     std::mutex mDeviceMutex;
 
     std::unique_ptr<DrmClient> mMaster;
-    std::vector<DrmPipeline::Info> mDisplayPipelines;
-
     std::unique_ptr<DrmHwcProxy> mComposerProxy;
 
     /* receive drm connector hotplug event */
     std::unique_ptr<HotplugEventListener> mEventListener;
     std::unique_ptr<DrmEventThread> mDrmEventThread;
+
+    DeviceManager* mDeviceManager{nullptr};
 };
 
 } // namespace sunxi

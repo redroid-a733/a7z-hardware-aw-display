@@ -118,6 +118,7 @@ public:
     HWC2::Error setColorModeWithRenderIntent(int32_t mode, int32_t intent);
     const std::vector<uint8_t>* getDisplayIdentificationData();
     HWC2::Error getDisplayConfigurations(std::vector<DisplayConfig>* out);
+    int32_t getVsyncPeriod();
 
     std::shared_ptr<Layer> getLayer(hwc2_layer_t layer) {
         if (mLayerStack.count(layer))
@@ -132,6 +133,7 @@ public:
     HWC2::Error hotplugOut(int32_t id);
     bool isConnected() const;
     bool shouldDestroy() const;
+    void setExpectedPresentTime(int64_t timestamp) { mExpectedPresentTimestamp = timestamp; }
 
     class EventHandler {
     public:
@@ -169,6 +171,7 @@ private:
     std::vector<uint8_t> mEdid;
     int32_t mColorMode;
     DeviceBase::Config mActiveConfig;
+    std::vector<DeviceBase::Config> mSupportedConfigs;
     Rect mViewport;
 
     std::optional<int32_t> mActiveConfigId;
@@ -178,6 +181,8 @@ private:
 
     EventHandler* mEventHandler;
     uint32_t mFrameNumber;
+
+    int64_t mExpectedPresentTimestamp{0};
 
     // Hardware display device
     DeviceConnection mConnection;

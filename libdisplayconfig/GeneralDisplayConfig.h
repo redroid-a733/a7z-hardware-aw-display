@@ -168,6 +168,8 @@ public:
         ALOGV("TabletDisplayConfig setEnhanceComponent %d %d %d", display, item, value);
         if (item == static_cast<int>(::vendor::display::config::V1_0::EnhanceItem::ENHANCE_SMART_BACKLIGHT))
             return mEnhanceHandle->setSmartBackLight(value);
+        else if (item == static_cast<int>(::vendor::display::config::V1_0::EnhanceItem::ENHANCE_AISR))
+            return mHWComposer.setPostprocess(display, value == 1);
         return mEnhanceHandle->setEnhanceComponent(item, value);
     }
 

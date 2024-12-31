@@ -120,7 +120,7 @@ public:
     ndk::ScopedAStatus setIdleTimerEnabled(int64_t displayId, int32_t timeoutMs) override;
     // hwc3 interface end
 
-#ifdef HWC_AIDL_V3
+#if defined(HWC_AIDL_V3) || defined(HWC_AIDL_V2)
     // interfaces for android.hardware.graphics.composer3-V3-ndk
     ndk::ScopedAStatus getOverlaySupport(OverlayProperties* properties) override;
     ndk::ScopedAStatus getHdrConversionCapabilities(
@@ -132,6 +132,9 @@ public:
             aidl::android::hardware::graphics::common::Hdr* preferredHdrOutputType) override;
     ndk::ScopedAStatus setRefreshRateChangedCallbackDebugEnabled(
             int64_t displayId, bool enabled) override;
+#endif
+
+#if defined(HWC_AIDL_V3)
     ndk::ScopedAStatus getDisplayConfigurations(int64_t displayId, int32_t maxFrameIntervalNs,
             std::vector<DisplayConfiguration>*) override;
     ndk::ScopedAStatus notifyExpectedPresent(int64_t displayId,

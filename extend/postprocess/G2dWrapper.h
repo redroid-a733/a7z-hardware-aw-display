@@ -16,37 +16,29 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef _SUNXI_SCALE_HEPLER_H_
-#define _SUNXI_SCALE_HEPLER_H_
+#pragma once
 
+#include <list>
+#include <unordered_map>
+#include <utils/RefBase.h>
 #include <postprocess/postprocess.h>
-
-#include "EGLNativeBufferCache.h"
-#include "Engine.h"
+#include "scaler2D.hpp"
 
 namespace sunxi {
 
-class ScaleHelper {
-public:
-    ScaleHelper();
-   ~ScaleHelper();
+class G2dWrapper : public ::android::RefBase {
 
-    int initialize();
-    int terminated();
-    bool capable(const PostProcess::Input& in, PostProcess::Output& out);
-    int perform(const PostProcess::Input& in, ANativeWindowBuffer* outBuf);
-
+  public:
+    G2dWrapper(int device = 0);
+    int demo(const PostProcess::Input& in, ANativeWindowBuffer* outBuf);
+    int demo2(const PostProcess::Input& in, ANativeWindowBuffer* outBuf);
+    int scaleUv(const PostProcess::Input& in, ANativeWindowBuffer* outBuf);
 
 private:
-    std::unique_ptr<Engine> mRenderEngine;
-    /*
-     * EGLNativeBufferCache wrapper the buffer_handle_t or GraphicBuffer as EglImage.
-     */
-    EGLNativeBufferCache mInputTextureCache;
-    EGLNativeBufferCache mOutputCache;
-    EGLNativeBuffer* createInputTexture(buffer_handle_t handle);
-    EGLNativeBuffer* createOutputBuffer(ANativeWindowBuffer* buffer);
+    ~G2dWrapper();
+    int mDevice = 0;
+    int mG2dFd = -1;
+    Scaler2D *mScaler = nullptr;
 };
 
 } // namespace sunxi
-#endif

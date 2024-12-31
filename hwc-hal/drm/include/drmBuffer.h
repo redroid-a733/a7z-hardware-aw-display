@@ -50,6 +50,7 @@ public:
 
     int init(uint32_t primeHandle, const private_handle_t* phandle);
     int init(uint32_t primeHandle, const OutputBuffer_t* buf);
+    bool hasAfbcModifier() const;
 
 private:
     friend class DrmClient;

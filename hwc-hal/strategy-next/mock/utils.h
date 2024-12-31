@@ -15,6 +15,11 @@ const char* getHalPixelFormatString(int format)
     }
 }
 
+std::string getHalDataspaceString(android_dataspace_t dataspace)
+{
+    return "unknow-dataspace";
+}
+
 } // namespace sunxi
 
 #endif

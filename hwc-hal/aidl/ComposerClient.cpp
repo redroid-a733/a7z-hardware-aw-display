@@ -18,13 +18,15 @@
 #include <android/binder_ibinder_platform.h>
 #include <cutils/properties.h>
 #include <errno.h>
+#include <cstdint>
 #include <functional>
 
 #include "ComposerClient.h"
+#include "Debug.h"
 #include "DeviceManager.h"
 #include "DevicePowerManager.h"
 
-#ifdef HWC_AIDL_V3
+#if defined(HWC_AIDL_V3) || defined(HWC_AIDL_V2)
 #include "Common.h"
 #endif
 
@@ -162,6 +164,7 @@ int ComposerClient::initializeDevices() {
     mPowerManager = sunxi::createDevicePowerManager();
     mDevicePool = sunxi::createDeviceFactory();
     mDevicePool->registerDeviceChangedListener(mDeviceManager.get());
+    mDevicePool->setDeviceManager(mDeviceManager.get());
     mDevicePool->scanConnectedDevice();
     mDevicePool->publicVendorService();
 
@@ -293,9 +296,8 @@ void ComposerClient::onVSyncReceived(hwc2_display_t id, int64_t timestamp) {
         DLOGW("%s failed to get display:%" PRIu64, __FUNCTION__, id);
         return;
     }
-    int32_t vsyncPeriodNanos = 0;
-    display->getDisplayAttribute(0 /*not used*/, static_cast<int32_t>(HWC2::Attribute::VsyncPeriod),
-                                 &vsyncPeriodNanos);
+    int32_t vsyncPeriodNanos = display->getVsyncPeriod();
+    DLOGD_IF(kTagVSync, "display=%" PRIu64 " ts=%" PRId64 " period=%" PRId64, id, timestamp, vsyncPeriodNanos);
     mCallbacks->onVsync(id, timestamp, vsyncPeriodNanos);
 }
 
@@ -641,10 +643,7 @@ ndk::ScopedAStatus ComposerClient::getDisplayVsyncPeriod(int64_t displayId,
     std::unique_lock<std::mutex> lock(mStateMutex);
 
     GET_DISPLAY_OR_RETURN_ERROR();
-    *outVsyncPeriod = 16666666;
-
-    display->getDisplayAttribute(0 /*not used*/, static_cast<int32_t>(HWC2::Attribute::VsyncPeriod),
-                                 outVsyncPeriod);
+    *outVsyncPeriod = display->getVsyncPeriod();
 
     return ToBinderStatus(HWC2::Error::None);
 }
@@ -857,9 +856,16 @@ ndk::ScopedAStatus ComposerClient::setActiveConfigWithConstraints(int64_t displa
     auto ret = display->setActiveConfigWithConstraints(
             configId, constraints.seamlessRequired, constraints.desiredTimeNanos, timeline);
 
-    outTimeline->newVsyncAppliedTimeNanos = timeline.newVsyncAppliedTimeNanos;
-    outTimeline->refreshRequired = timeline.refreshRequired;
-    outTimeline->refreshTimeNanos = timeline.refreshTimeNanos;
+    if (ret == HWC2::Error::None) {
+        outTimeline->newVsyncAppliedTimeNanos = timeline.newVsyncAppliedTimeNanos;
+        outTimeline->refreshRequired = timeline.refreshRequired;
+        outTimeline->refreshTimeNanos = timeline.refreshTimeNanos;
+
+        if (constraints.desiredTimeNanos < outTimeline->newVsyncAppliedTimeNanos && mCallbacks) {
+            mCallbacks->onVsyncPeriodTimingChanged(
+                    displayId, {outTimeline->newVsyncAppliedTimeNanos, false, 0});
+        }
+    }
 
     return ToBinderStatus(ret);
 }
@@ -1226,13 +1232,16 @@ void ComposerClient::executeDisplayCommandSetOutputBuffer(Display* display, cons
 }
 
 void ComposerClient::executeDisplayCommandValidateDisplay(
-        Display* display, const std::optional<ClockMonotonicTimestamp> /*expectedPresentTime*/) {
+        Display* display, const std::optional<ClockMonotonicTimestamp> expectedPresentTime) {
     DEBUG_LOG("%s", __FUNCTION__);
 
     DisplayChanges changes;
     Composition com;
     uint32_t num_types = 0;
     uint32_t num_requests = 0;
+
+    if (expectedPresentTime)
+        display->setExpectedPresentTime(expectedPresentTime->timestampNanos);
 
     auto error = display->validateDisplay(&num_types, &num_requests);
     if (error != HWC2::Error::None && error != HWC2::Error::HasChanges) {
@@ -1589,10 +1598,10 @@ void ComposerClient::setOnClientDestroyed(NotifyFunctionType onClientDestroyed) 
         mDestroyNotify = std::make_unique<AutoDestroyNotify>(onClientDestroyed);
 }
 
-#ifdef HWC_AIDL_V3
+#if defined(HWC_AIDL_V3) || defined(HWC_AIDL_V2)
 // interfaces for android.hardware.graphics.composer3-V3-ndk
 
-ndk::ScopedAStatus ComposerClient::getOverlaySupport(OverlayProperties* properties)
+ndk::ScopedAStatus ComposerClient::getOverlaySupport(OverlayProperties* /*properties*/)
 {
     return ToBinderStatus(HWC3::Error::Unsupported);
 }
@@ -1632,13 +1641,15 @@ ndk::ScopedAStatus ComposerClient::setHdrConversionStrategy(
 }
 
 ndk::ScopedAStatus ComposerClient::setRefreshRateChangedCallbackDebugEnabled(
-        int64_t displayId, bool enabled)
+        int64_t displayId, bool /*enabled*/)
 {
     DEBUG_LOG("%s", __FUNCTION__);
     GET_DISPLAY_OR_RETURN_ERROR();
     return ToBinderStatus(HWC3::Error::Unsupported);
 }
+#endif
 
+#if defined(HWC_AIDL_V3)
 ndk::ScopedAStatus ComposerClient::getDisplayConfigurations(int64_t displayId,
         int32_t /*maxFrameIntervalNs*/, std::vector<DisplayConfiguration>* outDisplayConfig)
 {

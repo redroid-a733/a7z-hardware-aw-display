@@ -43,6 +43,7 @@ static inline void trackRecordInternal(PlaneIdx plane, float xscale, float yscal
     p->set_alpha(layer->alpha());
     p->set_xscale(xscale);
     p->set_yscale(yscale);
+    p->set_features(layer->featureMask());
 
     hwc_rect_t f = layer->displayFrame();
     auto dispFrame = p->mutable_displayframe();

@@ -78,16 +78,21 @@ struct PipelineMetadata {
     std::unique_ptr<drm_color_lut> gamma_lut;
     std::optional<DrmWriteback::Request*> writeback;
     std::optional<uint32_t> mode;
+    bool seamless; // seamless mode switching require if true
     std::optional<ColorMatrix> matrix;
     std::optional<EnhanceDemo> demo_mode;
+    std::optional<uint32_t> pixelFormat;
+    std::optional<uint32_t> dynamicRange;
+
+    // smart backlight control: 1 - enable, 0 - disable
+    std::optional<uint32_t> smartbacklight;
+    std::optional<EnhanceDemo> smartbacklight_mode;
 };
 
 class DrmPipeline {
 public:
-    static std::unique_ptr<DrmPipeline> create(DrmClient& client, uint32_t id,
-                                               std::unique_ptr<DrmCrtc> crtc,
-                                               std::unique_ptr<DrmConnector> connector,
-                                               std::vector<std::unique_ptr<DrmPlane>>& planes);
+    static std::shared_ptr<DrmPipeline> create(
+            DrmClient& client, uint32_t id, DrmCrtc* crtc, DrmConnector* connector);
 
     uint32_t getId() const { return mId; }
 
@@ -95,6 +100,7 @@ public:
     struct Info {
         uint32_t crtcId;
         uint32_t connectorType;
+        uint32_t connectorId;
         drmModeConnection status;
         int priority;
 
@@ -105,12 +111,16 @@ public:
         uint32_t width;
         uint32_t height;
 
+        uint32_t physicalWidth;
+        uint32_t physicalHeight;
         /* refresh rate of active mode */
         float refreshRate;
 
         int MaxSlotPerChannel;
 
         int GammaLutSize;
+
+        bool shareScaler;
 
         /* Feature mask of every plane */
         std::vector<DrmPlane::FeatureInfo> planeFeatures;
@@ -119,9 +129,10 @@ public:
     /* update connection status and output modes */
     void update();
 
-    const DrmConnector* connector() const { return mConnector.get(); }
+    const DrmConnector* connector() const { return mConnector; }
     int initBootstrpMode(const DrmMode* mode = nullptr);
     Info getPipelineInfo() const;
+    drmModeConnection getConnection();
     std::string toString() const;
 
     struct AtomicCommitArgs {
@@ -135,17 +146,23 @@ public:
     std::shared_ptr<drmVsyncThread>& createVsyncThread();
     void setScreenTransform(const ScreenTransform* transform) { mScreenTransform = transform; }
 
+    /* removing pipeline from current display */
+    void removing();
+    bool varyFrom(const DrmCrtc* crtc, const DrmConnector* connector) const;
+
+    ~DrmPipeline();
+
 private:
-    DrmPipeline(DrmClient& client, uint32_t id, std::unique_ptr<DrmCrtc> crtc,
-                std::unique_ptr<DrmConnector> connector,
-                std::vector<std::unique_ptr<DrmPlane>>& planes)
+    DrmPipeline(DrmClient& client, uint32_t id, DrmCrtc* crtc, DrmConnector* connector)
         : mDebugTag(std::string("pipeline-crtc.") + std::to_string(crtc->getId())),
           mDrmClient(client),
           mId(id),
-          mCrtc(std::move(crtc)),
-          mConnector(std::move(connector)),
-          mPlanes(std::move(planes))
-    { }
+          mCrtc(crtc),
+          mConnector(connector)
+    {
+        mCrtc->attach();
+        mConnector->attach();
+    }
 
     // Metadata from createDrmFramebuffer */
     struct Metadata {
@@ -157,13 +174,18 @@ private:
     int createFrameBuffer(OutputImage* image, Metadata* metadata);
     bool setupPlaneState(DrmAtomicRequest* request, LayerData* in);
     bool setupPipeline(DrmAtomicRequest* request, int active);
+    bool resetPipeline(DrmAtomicRequest* request);
     bool setupOverlayProperties(DrmAtomicRequest* request, DrmPlane* plane, LayerData* in,
             std::vector<Metadata>& metadatas);
     bool setupMode(DrmAtomicRequest* request, PipelineMetadata& metadata);
+    bool setupPixelFormat(DrmAtomicRequest* request, PipelineMetadata& metadata);
+    bool setupDynamicRange(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupEnhanceDemo(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupColorEnhance(DrmAtomicRequest* request, PipelineMetadata& metadata);
+    bool setupSmartBacklight(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupGammaLut(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupColorMatrix(DrmAtomicRequest* request, PipelineMetadata& metadata);
+    bool setupDataspace(DrmAtomicRequest* request, DrmPlane* plane, std::shared_ptr<Layer>& layer);
     bool setupWriteback(DrmAtomicRequest* request, PipelineMetadata& metadata);
     void finishWriteback(PipelineMetadata& metadata);
     void updatePipeline(PipelineMetadata& metadata);
@@ -177,9 +199,8 @@ private:
     DrmClient& mDrmClient;
     /* HWC internal index id, NOT CRTC ID !!! */
     const uint32_t mId;
-    std::unique_ptr<DrmCrtc> mCrtc;
-    std::unique_ptr<DrmConnector> mConnector /* GUARDED_BY(mConnectorLock) */;
-    std::vector<std::unique_ptr<DrmPlane>> mPlanes;
+    DrmCrtc* mCrtc;
+    DrmConnector* mConnector /* GUARDED_BY(mConnectorLock) */;
 
     /* transform from ui space to screen space */
     const ScreenTransform* mScreenTransform;
