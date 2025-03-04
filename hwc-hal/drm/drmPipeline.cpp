@@ -64,7 +64,7 @@ int DrmPipeline::initBootstrpMode(const DrmMode* mode)
 #ifdef HWC_DISPPARAM_SUPPORTED
     sunxi::ConnectorParameter connector;
     int ret = sunxi::displayParameter::getMutableInstance().readConnectorParameter(
-            mConnector->type(), mConnector->getId(), &connector);
+            mConnector->type(), mConnector->hwId(), &connector);
 
     /* 2.no uboot mode + read param success + not internal device: use save mode. */
     if (!mode && !ret && !mConnector->internal()) {
@@ -83,10 +83,11 @@ int DrmPipeline::initBootstrpMode(const DrmMode* mode)
         mode = mConnector->getDefaultMode();
 
     if (mode) {
-        connector.info = mode->getModeInfo();
-
-        ret = sunxi::displayParameter::getMutableInstance().writeConnectorParameter(
-                mConnector->type(), mConnector->getId(), connector);
+        ret = sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+                mConnector->type(), mConnector->hwId(),
+                [&](sunxi::ScreenParameter& screenParam){
+                    screenParam.connector.info = mode->getModeInfo();
+                });
         if (ret)
             DLOGE("writeConnectorParameter error!");
     }
@@ -120,6 +121,7 @@ DrmPipeline::Info DrmPipeline::getPipelineInfo() const
         mCrtc->getId(),
         mConnector->mType,
         mConnector->mId,
+        mConnector->hwId(),
         mConnector->mStatus,
         mConnector->priority(),
         mConnector->getActiveModeId(),
@@ -174,6 +176,8 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
         }
         request->enableSyncMode();
 
+        setupPlane(request.get(), args.composition);
+
         if (!pipelineState) {
             if (mDrmClient.commit(request.get()) != 0) {
                 DLOGE("CRTC.%3d failed to atomic commit pipeline !", mCrtc->getId());
@@ -190,22 +194,7 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
     } else {
         request->set(mCrtc->getId(), mCrtc->getOutFenceProperty(), addressToUint(&fenceFd));
 
-        std::set<uint32_t> usedPlaneIds;
-        for (size_t i = 0; i < args.composition.size(); i++) {
-            if (setupPlaneState(request.get(), &args.composition[i]) == true) {
-                usedPlaneIds.insert(args.composition[i].planeId);
-            }
-        }
-
-        // disable unuse planes
-        std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
-                [&](const std::unique_ptr<DrmPlane>& plane) {
-                    if (usedPlaneIds.count(plane->getId()) == 0) {
-                        request->set(plane->getId(), plane->getCrtcProperty(), 0);
-                        request->set(plane->getId(), plane->getFbProperty(), 0);
-                        cleanOverlayProps(request.get(), plane.get());
-                    }
-                });
+        setupPlane(request.get(), args.composition);
 
         // other configs for crtc or connector
         setupMode(request.get(), args.metadata);
@@ -436,6 +425,28 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
 
     DLOGD_IF(kTagDRMKMS, "setup drm plane [%d] zorder=%d", plane->getId(), in->zorder);
     return okay;
+}
+
+void DrmPipeline::setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& composition)
+{
+    DTRACE_FUNC();
+
+    std::set<uint32_t> usedPlaneIds;
+    for (auto& layerData : composition) {
+        if (setupPlaneState(request, &layerData) == true) {
+            usedPlaneIds.insert(layerData.planeId);
+        }
+    }
+
+    // disable unuse planes
+    std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
+            [&](const std::unique_ptr<DrmPlane>& plane) {
+                if (usedPlaneIds.count(plane->getId()) == 0) {
+                    request->set(plane->getId(), plane->getCrtcProperty(), 0);
+                    request->set(plane->getId(), plane->getFbProperty(), 0);
+                    cleanOverlayProps(request, plane.get());
+                }
+            });
 }
 
 bool DrmPipeline::setupOverlayProperties(

@@ -30,6 +30,7 @@ import vendor.display.config.LayerMode;
 import vendor.display.config.PixelFormat;
 import vendor.display.config.SNRInfo;
 import vendor.display.config.ScreenMargin;
+import vendor.display.config.DrmPriorityInfo;
 
 @VintfStability
 interface IDisplayConfig2 {
@@ -296,4 +297,29 @@ interface IDisplayConfig2 {
      * @return is 0 upon success.
      */
     int writeback(in int display, in int port, in android.hardware.common.NativeHandle buffer);
+
+    /**
+     * get connector priority list
+     */
+    DrmPriorityInfo[] getConnectorPriority();
+
+    /**
+     * update connector priority list
+     */
+    int setConnectorPriority(in DrmPriorityInfo[] info);
+
+    /**
+     * get dynamic logo file name
+     * @param display Index of display
+     * @return logo name
+     */
+    String getDynamicLogoName(in int display);
+
+    /**
+     * get dynamic logo file name
+     * @param display Index of display
+     * @param logo Name of logo
+     * @return is 0 upon success.
+     */
+    int setDynamicLogoName(in int display, in String logo);
 }

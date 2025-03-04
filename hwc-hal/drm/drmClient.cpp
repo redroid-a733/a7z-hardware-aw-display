@@ -35,6 +35,9 @@
 #include "drmHelper.h"
 #include "drmPlane.h"
 #include "private_handle.h"
+#ifdef HWC_DISPPARAM_SUPPORTED
+#include "displayParameter.h"
+#endif
 
 using unique_fd = android::base::unique_fd;
 
@@ -285,6 +288,36 @@ int DrmClient::bindDrmPipelines()
     mCrtcs = std::move(crtcs);
     mConnectors = std::move(connectors);
 
+#ifdef HWC_DISPPARAM_SUPPORTED
+    std::vector<struct Screen> screens;
+    for (int i = 0; i < MAX_SCREEN_PARAMS; i++) {
+        struct Screen screen;
+        if (sunxi::displayParameter::getMutableInstance().readScreen(i, &screen) ||
+            !screen.connectorType)
+            continue;
+        screens.push_back(screen);
+    }
+
+    for (auto connector = mConnectors.begin(); connector != mConnectors.end(); ++connector) {
+        bool found = false;
+        for (auto it = screens.begin(); it != screens.end(); ++it) {
+            if (it->connectorType == (*connector)->type() && it->connectorId == (*connector)->hwId()) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+                (*connector)->type(), (*connector)->hwId(),
+                [&](sunxi::ScreenParameter& screenParam){
+                    screenParam.enable              = 0;
+                    screenParam.connector.priority  = (*connector)->priority();
+                    screenParam.connector.best_crtc = (*connector)->bestCrtc();
+            });
+        }
+    }
+#endif
+
     return 0;
 }
 
@@ -311,15 +344,23 @@ int DrmClient::remapPipelines(std::vector<PipelineMapping>& mapping)
         DrmConnector* ptrcon = connectors[i];
         if (ptrcon->connection() == DRM_MODE_CONNECTED &&
                 ptrcon->type() != DRM_MODE_CONNECTOR_WRITEBACK) {
+            DLOGI("connector.%d priority: %d bestCrtc: %d", ptrcon->getId(), ptrcon->priority(), ptrcon->bestCrtc());
 
             // lambda function to find a suitable crtc for given connector
-            // TODO:
-            // Some connectors may have their preferred crtcs, for example,
-            // HDMI needs to be bound to CRTC.0, because it needs to output 4k video.
             auto findCrtc = [&](DrmConnector* c) -> DrmCrtc* {
+                int bestCrtc = c->bestCrtc();
                 for (int i = 0; i < mCrtcs.size(); i++) {
-                    if (c->compatible(mCrtcs[i].get()) && !crtcMask.test(i)) {
-                        crtcMask.set(i, true);
+                    if (mCrtcs[i]->getIndexInResourcesArray() == bestCrtc &&
+                        c->compatible(mCrtcs[i].get()) && !crtcMask.test(bestCrtc)) {
+                        crtcMask.set(bestCrtc, true);
+                        return mCrtcs[i].get();
+                    }
+                }
+
+                for (int i = 0; i < mCrtcs.size(); i++) {
+                    int index = mCrtcs[i]->getIndexInResourcesArray();
+                    if (c->compatible(mCrtcs[i].get()) && !crtcMask.test(index)) {
+                        crtcMask.set(index, true);
                         return mCrtcs[i].get();
                     }
                 }

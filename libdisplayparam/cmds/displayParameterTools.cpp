@@ -19,6 +19,9 @@
 #include <iostream>
 #include <string>
 #include <map>
+#include <getopt.h>
+#include <vector>
+#include <map>
 #include "displayParameter.h"
 
 using namespace sunxi;
@@ -85,11 +88,14 @@ static void dumpConnectorParameter(struct ConnectorParameter connector)
     printf(INFO_TAG "connector.mode             : %d\n", connector.mode            );
     printf(INFO_TAG "connector.pixelFormat      : %d\n", connector.pixelFormat     );
     printf(INFO_TAG "connector.dataspace        : %d\n", connector.dataspace       );
+    printf(INFO_TAG "connector.de_id            : %d\n", connector.de_id           );
     printf(INFO_TAG "connector.priority         : %d\n", connector.priority        );
+    printf(INFO_TAG "connector.best_crtc        : %d\n", connector.best_crtc       );
     printf(INFO_TAG "connector.fb.width         : %d\n", connector.fb.width        );
     printf(INFO_TAG "connector.fb.height        : %d\n", connector.fb.height       );
     printf(INFO_TAG "connector.fb.dpix          : %d\n", connector.fb.dpix         );
     printf(INFO_TAG "connector.fb.dpiy          : %d\n", connector.fb.dpiy         );
+    printf(INFO_TAG "connector.logo             : %s\n", connector.logo            );
 }
 
 static void dumpEnhanceParameter(struct EnhanceParameter enhance)
@@ -100,8 +106,8 @@ static void dumpEnhanceParameter(struct EnhanceParameter enhance)
     printf(INFO_TAG "enhance.hue                : %d\n", enhance.hue           );
     printf(INFO_TAG "enhance.enable             : %d\n", enhance.enable        );
     printf(INFO_TAG "enhance.sRGBWhitePoint     : %d\n", enhance.sRGBWhitePoint);
-    for (int i = 0; i < 12; i++)
-        printf(INFO_TAG "enhance.ctm.matrix[%2d]     : %lu\n", i, enhance.ctm.matrix[i]);
+    // for (int i = 0; i < 12; i++)
+    //     printf(INFO_TAG "enhance.ctm.matrix[%2d]     : %lu\n", i, enhance.ctm.matrix[i]);
     printf(INFO_TAG "enhance.ctm.enable         : %d\n", enhance.ctm.enable    );
 }
 
@@ -135,6 +141,7 @@ static void dumpScreenParameter(struct ScreenParameter screenParam)
     printf(INFO_TAG "\n=============================\n");
     printf(INFO_TAG "name                       : %s\n", screenParam.name);
     printf(INFO_TAG "id                         : %d\n", screenParam.id);
+    printf(INFO_TAG "enable                     : %d\n", screenParam.enable);
     dumpConnectorParameter(screenParam.connector);
     dumpEnhanceParameter(screenParam.enhance);
     dumpOverScanParameter(screenParam.overscan);

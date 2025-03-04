@@ -64,8 +64,12 @@ public:
     ~DrmConnector() { }
 
     uint32_t getId() const { return mId; }
+    uint32_t hwId() const { return (int)mHWIdProp.getValue() < 0 ? 0 : mHWIdProp.getValue(); }
 
     int priority() const;
+    void setPriority(int priority) { mPriority = priority; }
+    int bestCrtc() const;
+    void setBestCrtc(int bestCrtc) { mBestCrtc = bestCrtc; }
     drmModeConnection connection() const { return mStatus; }
     uint32_t type() const { return mType; }
     uint32_t width() const;
@@ -113,6 +117,9 @@ private:
     DrmProp mPixelFormatProp;
     DrmProp mDynamicRangeCapProp;
     DrmProp mDynamicRangeProp;
+    DrmProp mHWIdProp;
+    DrmProp mPriorityProp;
+    DrmProp mBestCrtcProp;
 
     mutable std::mutex mLock;
     uint32_t mType = DRM_MODE_CONNECTOR_Unknown;
@@ -121,6 +128,8 @@ private:
     std::unique_ptr<DrmMode> mActiveMode;
     uint32_t mPhysicalWidth = 0;
     uint32_t mPhysicalHeight = 0;
+    int32_t mPriority = -1;
+    int32_t mBestCrtc = -1;
 
     std::vector<uint32_t> mSupportedEncoders;
     std::unique_ptr<DrmEncoder> mEncoder;

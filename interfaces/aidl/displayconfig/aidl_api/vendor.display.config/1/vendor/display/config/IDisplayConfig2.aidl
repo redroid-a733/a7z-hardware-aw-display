@@ -77,4 +77,8 @@ interface IDisplayConfig2 {
   boolean supportedSNRSetting(in int display);
   int updateEinkRegion(in int left, in int top, in int right, in int bottom);
   int writeback(in int display, in int port, in android.hardware.common.NativeHandle buffer);
+  vendor.display.config.DrmPriorityInfo[] getConnectorPriority();
+  int setConnectorPriority(in vendor.display.config.DrmPriorityInfo[] info);
+  String getDynamicLogoName(in int display);
+  int setDynamicLogoName(in int display, in String logo);
 }

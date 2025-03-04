@@ -21,15 +21,10 @@
 
 #include <stdint.h>
 #include <xf86drmMode.h>
+#include <mutex>
 
 #define DEFAULT_PARAM_PATH              "/Reserve0/disp_rsl.fex"
 #define BACKUP_PARAM_OFFSET             512
-
-#define SCREEN_PARAM_DIRTY_CONNECTOR    (0x1 << (0))
-#define SCREEN_PARAM_DIRTY_ENHANCE      (0x1 << (1))
-#define SCREEN_PARAM_DIRTY_OVERSCAN     (0x1 << (2))
-#define SCREEN_PARAM_DIRTY_GAMMALUT     (0x1 << (3))
-#define SCREEN_PARAM_DIRTY_ALL          (0xFFFFFFFF)
 
 #define GAMMALUT_MAX_SIZE       1024
 #define MAX_SCREEN_PARAMS       16
@@ -77,20 +72,23 @@ struct ConnectorParameter {
     uint32_t               mode;
     uint32_t               pixelFormat;
     uint32_t               dataspace;
+    uint32_t               de_id;
     uint32_t               priority;
+    uint32_t               best_crtc;
     struct FrameBufferInfo fb;
+    uint8_t                logo[32];
 };
 
 struct ScreenParameter {
     uint8_t                   name[12];
     uint32_t                  id;
+    uint8_t                   enable;
 
     struct ConnectorParameter connector;
     struct EnhanceParameter   enhance;
     struct OverScanParameter  overscan;
     struct GammaLutParameter  gammaLut;
 
-    uint8_t                   reserved[124];
     uint32_t                  checksum;
 };
 
@@ -164,19 +162,12 @@ public:
     /* @Param : connectorType
      * @Param : connectorId
      * @Param : screenParam
-     * @Param : dirty: Select which parameters need to be updated.
-     *                 @SCREEN_PARAM_DIRTY_CONNECTOR
-     *                 @SCREEN_PARAM_DIRTY_ENHANCE
-     *                 @SCREEN_PARAM_DIRTY_OVERSCAN
-     *                 @SCREEN_PARAM_DIRTY_GAMMALUT
-     *                 @SCREEN_PARAM_DIRTY_ALL
      * @Return: 0: success
      *         -1: fail
      * @Desc  : Write screen parameter to file.
      **/
     int writeScreenParameter(uint32_t connectorType, uint32_t connectorId,
-                             struct ScreenParameter screenParam,
-                             uint32_t dirty = SCREEN_PARAM_DIRTY_ALL);
+                             const std::function<void(struct ScreenParameter& connector)> callback);
 
     /* @Param : connectorType
      * @Param : connectorId
@@ -188,15 +179,6 @@ public:
      **/
     int readConnectorParameter(uint32_t connectorType, uint32_t connectorId,
                                struct ConnectorParameter *connector);
-    /* @Param : connectorType
-     * @Param : connectorId
-     * @Param : connector
-     * @Return: 0: success
-     *         -1: fail
-     * @Desc  : Write connector parameter to file.
-     **/
-    int writeConnectorParameter(uint32_t connectorType, uint32_t connectorId,
-                                struct ConnectorParameter connector);
 
     /* @Param : connectorType
      * @Param : connectorId
@@ -211,16 +193,6 @@ public:
 
     /* @Param : connectorType
      * @Param : connectorId
-     * @Param : enhance
-     * @Return: 0: success
-     *         -1: fail
-     * @Desc  : Write enhance parameter to file.
-     **/
-    int writeEnhanceParameter(uint32_t connectorType, uint32_t connectorId,
-                              struct EnhanceParameter enhance);
-
-    /* @Param : connectorType
-     * @Param : connectorId
      * @Param : *overscan
      * @Return: 0: success
      *         -1: fail
@@ -229,16 +201,6 @@ public:
      **/
     int readOverScanParameter(uint32_t connectorType, uint32_t connectorId,
                               struct OverScanParameter *overscan);
-
-    /* @Param : connectorType
-     * @Param : connectorId
-     * @Param : overscan
-     * @Return: 0: success
-     *         -1: fail
-     * @Desc  : Write overscan parameter to file.
-     **/
-    int writeOverScanParameter(uint32_t connectorType, uint32_t connectorId,
-                               struct OverScanParameter overscan);
 
     /* @Param : connectorType
      * @Param : connectorId
@@ -251,22 +213,19 @@ public:
     int readGammaLutParameter(uint32_t connectorType, uint32_t connectorId,
                               struct GammaLutParameter *gammaLut);
 
-    /* @Param : connectorType
-     * @Param : connectorId
-     * @Param : gammaLut
-     * @Return: 0: success
-     *         -1: fail
-     * @Desc  : Write gammaLut parameter to file.
-     **/
-    int writeGammaLutParameter(uint32_t connectorType, uint32_t connectorId,
-                               struct GammaLutParameter gammaLut);
-
     void dump();
 
 private:
     const std::string mParamPath;
     static std::unique_ptr<displayParameter> mInstance;
     static std::once_flag mOnce;
+    std::mutex mDeviceMutex;
+
+    int __readScreenParameter(uint32_t connectorType, uint32_t connectorId,
+                              struct ScreenParameter *screenParam);
+    int __writeScreenParameter(uint32_t connectorType, uint32_t connectorId,
+                               struct ScreenParameter screenParam);
+
 };
 
 } // namespac sunxi

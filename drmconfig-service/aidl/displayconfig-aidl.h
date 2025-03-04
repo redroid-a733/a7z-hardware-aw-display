@@ -76,6 +76,10 @@ public:
     ::ndk::ScopedAStatus supportedSNRSetting(int32_t display, bool* _aidl_return) override;
     ::ndk::ScopedAStatus updateEinkRegion(int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t* _aidl_return) override;
     ::ndk::ScopedAStatus writeback(int32_t display, int32_t port, const ::aidl::android::hardware::common::NativeHandle& buffer, int32_t* _aidl_return) override;
+    ::ndk::ScopedAStatus getConnectorPriority(std::vector<DrmPriorityInfo> *_aidl_return) override;
+    ::ndk::ScopedAStatus setConnectorPriority(const std::vector<DrmPriorityInfo>& info, int32_t* _aidl_return) override;
+    ::ndk::ScopedAStatus getDynamicLogoName(int32_t display, std::string* _aidl_return);
+    ::ndk::ScopedAStatus setDynamicLogoName(int32_t display, const std::string& logo, int32_t *_aidl_return);
 
 
 private:

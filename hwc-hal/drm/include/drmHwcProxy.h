@@ -61,6 +61,17 @@ public:
     int setDynamicRange(int display, int dynamicRange);
     int forceRepluginExternalDisplay(void);
 
+    struct DrmPriorityInfo {
+        int connectorType;
+        int connectorId;
+        int priority;
+    };
+    int getConnectorPriority(std::vector<DrmPriorityInfo>& info);
+    int setConnectorPriority(const std::vector<DrmPriorityInfo>& info);
+    int forceRefreshDisplay(void);
+    std::string getDynamicLogoName(int display);
+    int setDynamicLogoName(int display, const std::string& logo);
+
 private:
     void notifyVendorDebugRequest(int display, int tag, int data);
 

@@ -101,6 +101,7 @@ public:
         uint32_t crtcId;
         uint32_t connectorType;
         uint32_t connectorId;
+        uint32_t hwId;
         drmModeConnection status;
         int priority;
 
@@ -178,6 +179,7 @@ private:
     bool setupOverlayProperties(DrmAtomicRequest* request, DrmPlane* plane, LayerData* in,
             std::vector<Metadata>& metadatas);
     bool setupMode(DrmAtomicRequest* request, PipelineMetadata& metadata);
+    void setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& composition);
     bool setupPixelFormat(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupDynamicRange(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupEnhanceDemo(DrmAtomicRequest* request, PipelineMetadata& metadata);

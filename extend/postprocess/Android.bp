@@ -41,6 +41,7 @@ aisr_cc_defaults {
             true: {
                 shared_libs: [
                     "libaisr",
+                    "libroi_helper",
                     "libpower_aidl_client_ndk",
                     "libEGL",
                     "libGLESv2",

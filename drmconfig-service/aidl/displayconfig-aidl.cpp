@@ -151,7 +151,7 @@ UPDATE_TO_FILE:
         sunxi::ConnectorParameter connector;
 
         int ret = sunxi::displayParameter::getMutableInstance().readConnectorParameter(
-                info.connectorType, info.connectorId, &connector);
+                info.connectorType, info.hwId, &connector);
         if (ret) {
             DRM_CONFIG_LOG(ERROR) << "readConnectorParameter error!" << std::endl;
         }
@@ -164,10 +164,12 @@ UPDATE_TO_FILE:
             }
         }
 
-        connector.mode = mode;
-
-        ret = sunxi::displayParameter::getMutableInstance().writeConnectorParameter(
-                info.connectorType, info.connectorId, connector);
+        ret = sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+                info.connectorType, info.hwId,
+                [&](sunxi::ScreenParameter& screenParam){
+                    screenParam.connector.info = connector.info;
+                    screenParam.connector.mode = mode;
+                });
         if (ret) {
             DRM_CONFIG_LOG(ERROR) << "mode: writeConnectorParameter error!" << std::endl;
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -625,6 +627,89 @@ using UniqueNativeHandle = std::unique_ptr<native_handle_t, native_handle_delete
     }
 #endif
 
+    return ::ndk::ScopedAStatus::ok();
+}
+
+::ndk::ScopedAStatus DrmDisplayConfig::getConnectorPriority(std::vector<DrmPriorityInfo> *_aidl_return)
+{
+    std::vector<sunxi::DrmHwcProxy::DrmPriorityInfo> infos;
+    mHWComposer->getConnectorPriority(infos);
+
+    for (auto it = infos.begin(); it != infos.end(); it++) {
+            DrmPriorityInfo info;
+            info.connectorType = it->connectorType;
+            info.connectorId = it->connectorId;
+            info.priority = it->priority;
+            _aidl_return->push_back(info);
+    }
+    std::sort(_aidl_return->begin(), _aidl_return->end(),
+            [](DrmPriorityInfo a, DrmPriorityInfo b) { return a.priority > b.priority; });
+    return ::ndk::ScopedAStatus::ok();
+}
+
+::ndk::ScopedAStatus DrmDisplayConfig::setConnectorPriority(const std::vector<DrmPriorityInfo>& info, int32_t* _aidl_return)
+{
+    /* The priority value must be unique. */
+    std::set<int> priority;
+    for (auto it = info.begin(); it != info.end(); it++) {
+        if (priority.find(it->priority) != priority.end()) {
+            DRM_CONFIG_LOG(ERROR) << "setConnectorPriority: type: " << it->connectorType << " id: " <<
+                it->connectorId << " priorty: " << it->priority << " exists!!!" << std::endl;
+            *_aidl_return = ::android::BAD_VALUE;
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        priority.insert(it->priority);
+    }
+
+    std::vector<sunxi::DrmHwcProxy::DrmPriorityInfo> pinfo;
+    for (auto it = info.begin(); it != info.end(); it++) {
+            sunxi::DrmHwcProxy::DrmPriorityInfo tmp;
+            tmp.connectorType = it->connectorType;
+            tmp.connectorId = it->connectorId;
+            tmp.priority = it->priority;
+            pinfo.push_back(tmp);
+#ifdef HWC_DISPPARAM_SUPPORTED
+            sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+                    it->connectorType, it->connectorId,
+                    [&](sunxi::ScreenParameter& screenParam){
+                        screenParam.connector.priority = it->priority;
+                    });
+#endif
+    }
+    mHWComposer->setConnectorPriority(pinfo);
+
+    *_aidl_return = mHWComposer->forceRefreshDisplay();
+    return ::ndk::ScopedAStatus::ok();
+}
+
+::ndk::ScopedAStatus DrmDisplayConfig::getDynamicLogoName(int32_t display, std::string* _aidl_return)
+{
+    *_aidl_return = mHWComposer->getDynamicLogoName(display);
+    return ::ndk::ScopedAStatus::ok();
+}
+
+::ndk::ScopedAStatus DrmDisplayConfig::setDynamicLogoName(int32_t display, const std::string& logo, int32_t *_aidl_return)
+{
+    DRM_CONFIG_LOG(INFO) << "set display: " << display << " logo: " << logo << std::endl;
+
+    *_aidl_return = mHWComposer->setDynamicLogoName(display, logo);
+
+#ifdef HWC_DISPPARAM_SUPPORTED
+    sunxi::DrmPipeline::Info info;
+
+    if (mHWComposer->getPipelineInfo(display, &info) != ::android::OK) {
+        DRM_CONFIG_LOG(WARNING) << "getPipelineInfo failure!" << std::endl;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+            info.connectorType, info.hwId,
+            [&](sunxi::ScreenParameter& screenParam){
+                std::copy(logo.begin(),
+                          logo.begin() + sizeof(screenParam.connector.logo) - 1,
+                          screenParam.connector.logo);
+            });
+#endif
     return ::ndk::ScopedAStatus::ok();
 }
 

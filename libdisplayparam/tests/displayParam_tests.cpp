@@ -72,11 +72,14 @@ static void dumpConnectorParameter(struct ConnectorParameter connector)
     printf(INFO_TAG "connector.mode             : %d\n", connector.mode            );
     printf(INFO_TAG "connector.pixelFormat      : %d\n", connector.pixelFormat     );
     printf(INFO_TAG "connector.dataspace        : %d\n", connector.dataspace       );
+    printf(INFO_TAG "connector.de_id            : %d\n", connector.de_id           );
     printf(INFO_TAG "connector.priority         : %d\n", connector.priority        );
+    printf(INFO_TAG "connector.best_crtc        : %d\n", connector.best_crtc       );
     printf(INFO_TAG "connector.fb.width         : %d\n", connector.fb.width        );
     printf(INFO_TAG "connector.fb.height        : %d\n", connector.fb.height       );
     printf(INFO_TAG "connector.fb.dpix          : %d\n", connector.fb.dpix         );
     printf(INFO_TAG "connector.fb.dpiy          : %d\n", connector.fb.dpiy         );
+    printf(INFO_TAG "connector.logo             : %s\n", connector.logo            );
 }
 
 static void dumpEnhanceParameter(struct EnhanceParameter enhance)
@@ -87,8 +90,8 @@ static void dumpEnhanceParameter(struct EnhanceParameter enhance)
     printf(INFO_TAG "enhance.hue                : %d\n", enhance.hue           );
     printf(INFO_TAG "enhance.enable             : %d\n", enhance.enable        );
     printf(INFO_TAG "enhance.sRGBWhitePoint     : %d\n", enhance.sRGBWhitePoint);
-    for (int i = 0; i < 12; i++)
-        printf(INFO_TAG "enhance.ctm.matrix[%d]     : %llu\n", i, enhance.ctm.matrix[i]);
+    // for (int i = 0; i < 12; i++)
+    //     printf(INFO_TAG "enhance.ctm.matrix[%d]     : %lu\n", i, enhance.ctm.matrix[i]);
     printf(INFO_TAG "enhance.ctm.enable         : %d\n", enhance.ctm.enable    );
 }
 
@@ -121,6 +124,7 @@ static void dumpScreenParameter(struct ScreenParameter screenParam)
 {
     printf(INFO_TAG "name                       : %s\n", screenParam.name);
     printf(INFO_TAG "id                         : %d\n", screenParam.id);
+    printf(INFO_TAG "enable                     : %d\n", screenParam.enable);
     dumpConnectorParameter(screenParam.connector);
     dumpEnhanceParameter(screenParam.enhance);
     dumpOverScanParameter(screenParam.overscan);
@@ -130,16 +134,11 @@ static void dumpScreenParameter(struct ScreenParameter screenParam)
 TEST_F(SunxiDisplayParamTest, writeScreenParameter)
 {
     int ret;
-    struct ScreenParameter screenParam;
 
-    CLEAR(screenParam);
-
-    ret = mMaster->writeScreenParameter(connectorType, connectorId, screenParam);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId, [&](ScreenParameter& screenParam) {});
     EXPECT_EQ(ret, 0);
 
-    CLEAR(screenParam);
-
-    ret = mMaster->writeScreenParameter(connectorType, connectorId+1, screenParam);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId+1, [&](ScreenParameter& screenParam) {});
     EXPECT_EQ(ret, 0);
 }
 
@@ -168,25 +167,44 @@ TEST_F(SunxiDisplayParamTest, readScreenParameter)
 TEST_F(SunxiDisplayParamTest, writeConnectorParameter)
 {
     int ret;
-    struct ConnectorParameter connector;
 
-    CLEAR(connector);
-    connector.info.clock = 14850;
-    connector.info.hdisplay = 1920;
-    connector.info.vdisplay = 1080;
-    connector.mode = 1;
-    connector.pixelFormat = 2;
-    connector.dataspace = 3;
-    connector.fb.width = 1280;
-    connector.fb.height = 720;
-    connector.fb.fps = 120;
-    connector.fb.dpix = 320;
-    connector.fb.dpiy = 160;
+    ret = mMaster->writeScreenParameter(connectorType, connectorId,
+                [&](ScreenParameter& screenParam) {
+                screenParam.connector.info.clock = 14850;
+                screenParam.connector.info.hdisplay = 1920;
+                screenParam.connector.info.vdisplay = 1080;
+                screenParam.connector.mode = 1;
+                screenParam.connector.pixelFormat = 2;
+                screenParam.connector.dataspace = 3;
+                screenParam.connector.fb.width = 1280;
+                screenParam.connector.fb.height = 720;
+                screenParam.connector.fb.fps = 120;
+                screenParam.connector.fb.dpix = 320;
+                screenParam.connector.fb.dpiy = 160;
+                screenParam.connector.de_id = 1;
+                screenParam.connector.best_crtc = 1;
+                screenParam.connector.priority = 100;
 
-    ret = mMaster->writeConnectorParameter(connectorType, connectorId, connector);
+            });
     EXPECT_EQ(ret, 0);
 
-    ret = mMaster->writeConnectorParameter(connectorType, connectorId+1, connector);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId+1,
+                [&](ScreenParameter& screenParam) {
+                screenParam.connector.info.clock = 14850;
+                screenParam.connector.info.hdisplay = 1920;
+                screenParam.connector.info.vdisplay = 1080;
+                screenParam.connector.mode = 1;
+                screenParam.connector.pixelFormat = 2;
+                screenParam.connector.dataspace = 3;
+                screenParam.connector.fb.width = 1280;
+                screenParam.connector.fb.height = 720;
+                screenParam.connector.fb.fps = 120;
+                screenParam.connector.fb.dpix = 320;
+                screenParam.connector.fb.dpiy = 160;
+                screenParam.connector.de_id = 2;
+                screenParam.connector.best_crtc = 2;
+                screenParam.connector.priority = 101;
+            });
     EXPECT_EQ(ret, 0);
 }
 
@@ -211,6 +229,9 @@ TEST_F(SunxiDisplayParamTest, readConnectorParameter)
     EXPECT_EQ(connector.fb.fps, 120);
     EXPECT_EQ(connector.fb.dpix, 320);
     EXPECT_EQ(connector.fb.dpiy, 160);
+    EXPECT_EQ(connector.de_id, 1);
+    EXPECT_EQ(connector.best_crtc, 1);
+    EXPECT_EQ(connector.priority, 100);
 
     ret = mMaster->readConnectorParameter(connectorType, connectorId+1, &connector);
     EXPECT_EQ(ret, 0);
@@ -226,6 +247,9 @@ TEST_F(SunxiDisplayParamTest, readConnectorParameter)
     EXPECT_EQ(connector.fb.fps, 120);
     EXPECT_EQ(connector.fb.dpix, 320);
     EXPECT_EQ(connector.fb.dpiy, 160);
+    EXPECT_EQ(connector.de_id, 2);
+    EXPECT_EQ(connector.best_crtc, 2);
+    EXPECT_EQ(connector.priority, 101);
 
     dumpConnectorParameter(connector);
 }
@@ -233,23 +257,33 @@ TEST_F(SunxiDisplayParamTest, readConnectorParameter)
 TEST_F(SunxiDisplayParamTest, writeEnhanceParameter)
 {
     int ret;
-    struct EnhanceParameter enhance;
 
-    CLEAR(enhance);
-    enhance.brightness = 1;
-    enhance.saturation = 2;
-    enhance.contrast = 3;
-    enhance.hue = 4;
-    enhance.enable = 1;
-    enhance.sRGBWhitePoint = 6;
-    for (int i = 0; i < 12; i++)
-        enhance.ctm.matrix[i] = i;
-    enhance.ctm.enable = 1;
-
-    ret = mMaster->writeEnhanceParameter(connectorType, connectorId, enhance);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId,
+            [&](ScreenParameter& screenParam) {
+                screenParam.enhance.brightness = 1;
+                screenParam.enhance.saturation = 2;
+                screenParam.enhance.contrast = 3;
+                screenParam.enhance.hue = 4;
+                screenParam.enhance.enable = 1;
+                screenParam.enhance.sRGBWhitePoint = 6;
+                for (int i = 0; i < 12; i++)
+                    screenParam.enhance.ctm.matrix[i] = i;
+                screenParam.enhance.ctm.enable = 1;
+            });
     EXPECT_EQ(ret, 0);
 
-    ret = mMaster->writeEnhanceParameter(connectorType, connectorId+1, enhance);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId+1,
+            [&](ScreenParameter& screenParam) {
+                screenParam.enhance.brightness = 1;
+                screenParam.enhance.saturation = 2;
+                screenParam.enhance.contrast = 3;
+                screenParam.enhance.hue = 4;
+                screenParam.enhance.enable = 1;
+                screenParam.enhance.sRGBWhitePoint = 6;
+                for (int i = 0; i < 12; i++)
+                    screenParam.enhance.ctm.matrix[i] = i;
+                screenParam.enhance.ctm.enable = 1;
+            });
     EXPECT_EQ(ret, 0);
 }
 
@@ -292,19 +326,25 @@ TEST_F(SunxiDisplayParamTest, readEnhanceParameter)
 TEST_F(SunxiDisplayParamTest, writeOverScanParameter)
 {
     int ret;
-    struct OverScanParameter overscan;
 
-    CLEAR(overscan);
-    overscan.left = 1;
-    overscan.right = 2;
-    overscan.top = 3;
-    overscan.bottom = 4;
-    overscan.maxValue = 5;
-
-    ret = mMaster->writeOverScanParameter(connectorType, connectorId, overscan);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId,
+            [&](ScreenParameter& screenParam) {
+                screenParam.overscan.left = 1;
+                screenParam.overscan.right = 2;
+                screenParam.overscan.top = 3;
+                screenParam.overscan.bottom = 4;
+                screenParam.overscan.maxValue = 5;
+            });
     EXPECT_EQ(ret, 0);
 
-    ret = mMaster->writeOverScanParameter(connectorType, connectorId+1, overscan);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId+1,
+            [&](ScreenParameter& screenParam) {
+                screenParam.overscan.left = 1;
+                screenParam.overscan.right = 2;
+                screenParam.overscan.top = 3;
+                screenParam.overscan.bottom = 4;
+                screenParam.overscan.maxValue = 5;
+            });
     EXPECT_EQ(ret, 0);
 }
 
@@ -339,18 +379,23 @@ TEST_F(SunxiDisplayParamTest, readOverScanParameter)
 TEST_F(SunxiDisplayParamTest, writeGammaLutParameter)
 {
     int ret;
-    struct GammaLutParameter gammaLut;
 
-    CLEAR(gammaLut);
-    gammaLut.size = 1;
-    gammaLut.data[0].red = 1;
-    gammaLut.data[0].green = 2;
-    gammaLut.data[0].blue = 3;
-
-    ret = mMaster->writeGammaLutParameter(connectorType, connectorId, gammaLut);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId,
+            [&](ScreenParameter& screenParam) {
+                screenParam.gammaLut.size = 1;
+                screenParam.gammaLut.data[0].red = 1;
+                screenParam.gammaLut.data[0].green = 2;
+                screenParam.gammaLut.data[0].blue = 3;
+            });
     EXPECT_EQ(ret, 0);
 
-    ret = mMaster->writeGammaLutParameter(connectorType, connectorId+1, gammaLut);
+    ret = mMaster->writeScreenParameter(connectorType, connectorId+1,
+            [&](ScreenParameter& screenParam) {
+                screenParam.gammaLut.size = 1;
+                screenParam.gammaLut.data[0].red = 1;
+                screenParam.gammaLut.data[0].green = 2;
+                screenParam.gammaLut.data[0].blue = 3;
+            });
     EXPECT_EQ(ret, 0);
 }
 

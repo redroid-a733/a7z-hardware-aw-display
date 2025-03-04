@@ -23,10 +23,10 @@
 #include "drmClient.h"
 #include "drmEventThread.h"
 #include "vendorservice/general/IVendorInterface.h"
+#include "drmHwcProxy.h"
 
 namespace sunxi {
 
-class DrmHwcProxy;
 class DrmDisplay;
 class FakeDisplay;
 class HotplugEventListener;
@@ -69,6 +69,12 @@ public:
 
     int hotplugEventInject(int display, int connected);
 
+    int getConnectorPriority(std::vector<DrmHwcProxy::DrmPriorityInfo>& info);
+    int setConnectorPriority(const std::vector<DrmHwcProxy::DrmPriorityInfo>& info);
+    int refreshEventInject();
+    std::string getDynamicLogoName(int display);
+    int setDynamicLogoName(int display, const std::string& logo);
+
     /*
      * DeviceVisitor: lambda function to visit DrmDisplay outside DrmDeviceFactory.
      *  - int32_t : logical display id
@@ -102,6 +108,8 @@ private:
     std::shared_ptr<FakeDisplay> mFakeDisplay{nullptr};
     DeviceChangedListener* mListener;
     std::mutex mDeviceMutex;
+
+    std::unordered_map<int32_t, std::string> mDynamicLogo;
 
     std::unique_ptr<DrmClient> mMaster;
     std::unique_ptr<DrmHwcProxy> mComposerProxy;

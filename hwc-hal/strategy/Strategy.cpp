@@ -269,6 +269,13 @@ bool StrategyHardwareFirst::HWChannel::match(
         return false;
     }
 
+    /* dispatch to new plane if is yuv and need to share same scale ratio unequal 1.0 */
+    if (isYuvFormat(layer)) {
+        if ((zoom.x == mZoomFactor.x && mZoomFactor.x != 1.0f) ||
+            (zoom.y == mZoomFactor.y && mZoomFactor.y != 1.0f))
+            return false;
+    }
+
     /* DO NOT share a small buffer with other layers on a hardware channel ! */
     Rect crop{layer->sourceCrop()};
     if ((mZoomFactor.x != 1.0f || mZoomFactor.y != 1.0f) &&

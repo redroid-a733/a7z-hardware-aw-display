@@ -64,6 +64,8 @@ int platformGetDeviceConnectState(int type);
 #include "platform/platform-cupid.h"
 #elif defined(_board_diana_)
 #include "platform/platform-diana.h"
+#elif defined(_board_saturn_)
+#include "platform/platform-saturn.h"
 #else
 #include "platform/platform-universal.h"
 #endif

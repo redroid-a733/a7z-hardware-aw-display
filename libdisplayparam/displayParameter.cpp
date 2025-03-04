@@ -44,7 +44,6 @@ namespace sunxi {
             dd_error("write error!");                       \
             close(fd);                                      \
             sync();                                         \
-            pthread_rwlock_unlock(&fileLock);               \
             return -1;                                      \
         }                                                   \
     } while (0)
@@ -56,7 +55,6 @@ namespace sunxi {
             dd_error("read error!");                        \
             close(fd);                                      \
             sync();                                         \
-            pthread_rwlock_unlock(&fileLock);               \
             return -1;                                      \
         }                                                   \
     } while (0)
@@ -89,13 +87,6 @@ static const struct type_name connector_type_names[] = {
     { DRM_MODE_CONNECTOR_USB,         "USB"       },
 };
 
-pthread_rwlock_t fileLock;
-
-inline int getCheckSumOffset(int screenParamOffset)
-{
-    return screenParamOffset + sizeof(struct ScreenParameter) - sizeof(uint32_t);
-}
-
 inline int getConnectorParameterOffset(int screenParamOffset)
 {
     return screenParamOffset + 16;
@@ -118,6 +109,85 @@ inline int getGammaLutParameterOffset(int screenParamOffset)
            sizeof(struct EnhanceParameter) + sizeof(struct OverScanParameter);
 }
 
+static uint32_t getParameterCrc32(struct ScreenParameter screenParam)
+{
+    screenParam.checksum = 0;
+    return getCrc32Value((uint8_t *)&screenParam, sizeof(screenParam));
+}
+
+static __attribute__((unused)) void dumpConnectorParameter(struct ConnectorParameter connector)
+{
+    dd_info("connector.info.clock       : %d\n", connector.info.clock      );
+    dd_info("connector.info.hdisplay    : %d\n", connector.info.hdisplay   );
+    dd_info("connector.info.hsync_start : %d\n", connector.info.hsync_start);
+    dd_info("connector.info.hsync_end   : %d\n", connector.info.hsync_end  );
+    dd_info("connector.info.htotal      : %d\n", connector.info.htotal     );
+    dd_info("connector.info.hskew       : %d\n", connector.info.hskew      );
+    dd_info("connector.info.vdisplay    : %d\n", connector.info.vdisplay   );
+    dd_info("connector.info.vsync_start : %d\n", connector.info.vsync_start);
+    dd_info("connector.info.vsync_end   : %d\n", connector.info.vsync_end  );
+    dd_info("connector.info.vtotal      : %d\n", connector.info.vtotal     );
+    dd_info("connector.info.vscan       : %d\n", connector.info.vscan      );
+    dd_info("connector.info.vrefresh    : %d\n", connector.info.vrefresh   );
+    dd_info("connector.info.flags       : %d\n", connector.info.flags      );
+    dd_info("connector.info.type        : %d\n", connector.info.type       );
+    dd_info("connector.mode             : %d\n", connector.mode            );
+    dd_info("connector.pixelFormat      : %d\n", connector.pixelFormat     );
+    dd_info("connector.dataspace        : %d\n", connector.dataspace       );
+    dd_info("connector.de_id            : %d\n", connector.de_id           );
+    dd_info("connector.priority         : %d\n", connector.priority        );
+    dd_info("connector.best_crtc        : %d\n", connector.best_crtc       );
+    dd_info("connector.fb.width         : %d\n", connector.fb.width        );
+    dd_info("connector.fb.height        : %d\n", connector.fb.height       );
+    dd_info("connector.fb.dpix          : %d\n", connector.fb.dpix         );
+    dd_info("connector.fb.dpiy          : %d\n", connector.fb.dpiy         );
+}
+
+static __attribute__((unused)) void dumpEnhanceParameter(struct EnhanceParameter enhance)
+{
+    dd_info("enhance.brightness         : %d\n", enhance.brightness    );
+    dd_info("enhance.saturation         : %d\n", enhance.saturation    );
+    dd_info("enhance.contrast           : %d\n", enhance.contrast      );
+    dd_info("enhance.hue                : %d\n", enhance.hue           );
+    dd_info("enhance.enable             : %d\n", enhance.enable        );
+    dd_info("enhance.sRGBWhitePoint     : %d\n", enhance.sRGBWhitePoint);
+    // for (int i = 0; i < 12; i++)
+    //     dd_info("enhance.ctm.matrix[%d]     : 0x%lx\n", i, enhance.ctm.matrix[i]);
+    dd_info("enhance.ctm.enable         : %d\n", enhance.ctm.enable    );
+}
+
+static __attribute__((unused)) void dumpOverScanParameter(struct OverScanParameter overscan)
+{
+    dd_info("overscan.left              : %d\n", overscan.left    );
+    dd_info("overscan.right             : %d\n", overscan.right   );
+    dd_info("overscan.top               : %d\n", overscan.top     );
+    dd_info("overscan.bottom            : %d\n", overscan.bottom  );
+    dd_info("overscan.maxValue          : %d\n", overscan.maxValue);
+}
+
+static __attribute__((unused)) void dumpGammaLutParameter(struct GammaLutParameter gammaLut)
+{
+    dd_info("gammaLut.size              : %d\n", gammaLut.size);
+    // dd_info("gammaLut.data              :\n");
+    // for (i = 0; i < gammaLut.size && i < GAMMALUT_MAX_SIZE; i++) {
+    //     if (i && !(i % 32)) printf("\n%s", INFO_TAG);
+    //
+    //     printf(" [%d] R:%x G:%x B:%x", i, gammaLut.data[i].red,
+    //            gammaLut.data[i].green, gammaLut.data[i].blue);
+    // }
+}
+
+static __attribute__((unused)) void dumpScreenParameter(struct ScreenParameter screenParam)
+{
+    dd_info("name                       : %s\n", screenParam.name);
+    dd_info("id                         : %d\n", screenParam.id);
+    dd_info("enable                     : %d\n", screenParam.enable);
+    dumpConnectorParameter(screenParam.connector);
+    dumpEnhanceParameter(screenParam.enhance);
+    dumpOverScanParameter(screenParam.overscan);
+    dumpGammaLutParameter(screenParam.gammaLut);
+}
+
 std::unique_ptr<displayParameter> displayParameter::mInstance;
 std::once_flag displayParameter::mOnce;
 
@@ -138,12 +208,10 @@ displayParameter& displayParameter::getMutableInstance()
 displayParameter::displayParameter(const std::string& path)
     : mParamPath(path)
 {
-    pthread_rwlock_init(&fileLock, NULL);
 }
 
 displayParameter::~displayParameter()
 {
-    pthread_rwlock_destroy(&fileLock);
 }
 
 int displayParameter::checkDisplayParameterContent(void)
@@ -157,11 +225,11 @@ int displayParameter::checkDisplayParameterContent(void)
     int screenParamOffset;
     uint32_t checksum;
 
-    pthread_rwlock_rdlock(&fileLock);
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
     fd = open(mParamPath.c_str(), O_RDONLY);
     if (fd < 0) {
         dd_error("open %s error!", mParamPath.c_str());
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -171,7 +239,6 @@ int displayParameter::checkDisplayParameterContent(void)
         dd_error("check header name error! name: %s", header.name);
         close(fd);
         sync();
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
     offset += sizeof(header);
@@ -193,14 +260,13 @@ int displayParameter::checkDisplayParameterContent(void)
         CLEAR(screenParam);
         READ(fd, &screenParam, sizeof(screenParam));
 
-        checksum = getCrc32Value((uint8_t *)&screenParam, sizeof(screenParam) - sizeof(uint32_t));
+        checksum = getParameterCrc32(screenParam);
 
         /* dd_info("read crc32value: 0x%04x 0x%04x", checksum, screenParam.checksum); */
         if (screenParam.checksum != checksum) {
             dd_error("crc32 verify error!!!");
             close(fd);
             sync();
-            pthread_rwlock_unlock(&fileLock);
             return -2;
         }
 
@@ -209,13 +275,14 @@ int displayParameter::checkDisplayParameterContent(void)
 
     close(fd);
     sync();
-    pthread_rwlock_unlock(&fileLock);
     return 0;
 }
 
 int displayParameter::checkDisplayParameterFile(void)
 {
     int fd;
+
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
 
     if (!access(mParamPath.c_str(), F_OK | W_OK | R_OK))
         return 0;
@@ -224,11 +291,9 @@ int displayParameter::checkDisplayParameterFile(void)
 
     struct DisplayParameter dispParam;
 
-    pthread_rwlock_wrlock(&fileLock);
     fd = open(mParamPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
     if (fd < 0) {
         dd_error("open %s error!\n", mParamPath.c_str());
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -239,7 +304,6 @@ int displayParameter::checkDisplayParameterFile(void)
 
     close(fd);
     sync();
-    pthread_rwlock_unlock(&fileLock);
     return 1;
 }
 
@@ -248,16 +312,16 @@ int displayParameter::readScreen(uint32_t displayId, struct Screen *screen)
     int fd;
     struct Header header;
 
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
     if (displayId > MAX_SCREEN_PARAMS) {
         dd_error("MAX_SCREEN_PARAMS is %d, but displayId: %d", MAX_SCREEN_PARAMS, displayId);
         return -1;
     }
 
-    pthread_rwlock_rdlock(&fileLock);
     fd = open(mParamPath.c_str(), O_RDONLY);
     if (fd < 0) {
         dd_error("open %s error!", mParamPath.c_str());
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -267,7 +331,6 @@ int displayParameter::readScreen(uint32_t displayId, struct Screen *screen)
         dd_error("check header name error! name: %s", header.name);
         close(fd);
         sync();
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -277,12 +340,11 @@ int displayParameter::readScreen(uint32_t displayId, struct Screen *screen)
 
     close(fd);
     sync();
-    pthread_rwlock_unlock(&fileLock);
     return 0;
 }
 
-int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t connectorId,
-                                          struct ScreenParameter *screenParam)
+int displayParameter::__readScreenParameter(uint32_t connectorType, uint32_t connectorId,
+                                            struct ScreenParameter *screenParam)
 {
     int fd;
     int i;
@@ -292,11 +354,9 @@ int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t conne
     uint32_t backupScreenParamOffset = 0;
     uint32_t checksum;
 
-    pthread_rwlock_rdlock(&fileLock);
     fd = open(mParamPath.c_str(), O_RDONLY);
     if (fd < 0) {
         dd_error("open %s error!", mParamPath.c_str());
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -307,7 +367,6 @@ int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t conne
         dd_error("check header name error! name: %s", header.name);
         close(fd);
         sync();
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -327,7 +386,6 @@ int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t conne
         dd_error("Parameter of connector type(%d) id(%d) NOT exists!", connectorType, connectorId);
         close(fd);
         sync();
-        pthread_rwlock_unlock(&fileLock);
         return 1;  /* Not Found */
     }
 
@@ -335,17 +393,18 @@ int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t conne
     lseek(fd, screenParamOffset, SEEK_SET);
     READ(fd, screenParam, sizeof(*screenParam));
 
-    /* 4.verify screenParameter */
-    checksum = getCrc32Value((uint8_t *)screenParam, sizeof(*screenParam) - sizeof(uint32_t));
+    // dumpScreenParameter(*screenParam);
 
-    /* dd_info("read crc32value: 0x%04x 0x%04x", checksum, screenParam->checksum); */
+    /* 4.verify screenParameter */
+    checksum = getParameterCrc32(*screenParam);
+
     if (screenParam->checksum != checksum) {
-        dd_error("crc32 verify error!!!");
+        dd_error("crc32 verify error!!! %x %x", screenParam->checksum, checksum);
 
         /* 5.verify error, try to read Backup data */
         lseek(fd, backupScreenParamOffset, SEEK_SET);
         READ(fd, screenParam, sizeof(*screenParam));
-        checksum = getCrc32Value((uint8_t *)screenParam, sizeof(*screenParam) - sizeof(uint32_t));
+        checksum = getParameterCrc32(*screenParam);
 
         /* dd_info("read crc32value: 0x%04x 0x%04x", checksum, screenParam->checksum); */
         if (screenParam->checksum != checksum) {
@@ -353,30 +412,27 @@ int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t conne
             CLEAR(*screenParam);
             close(fd);
             sync();
-            pthread_rwlock_unlock(&fileLock);
             return -1;
         }
     }
 
     close(fd);
     sync();
-    pthread_rwlock_unlock(&fileLock);
     return 0;
 }
 
-/* dirty:
- *   @SCREEN_PARAM_DIRTY_CONNECTOR
- *   @SCREEN_PARAM_DIRTY_ENHANCE
- *   @SCREEN_PARAM_DIRTY_OVERSCAN
- *   @SCREEN_PARAM_DIRTY_GAMMALUT
- *   @SCREEN_PARAM_DIRTY_ALL
- **/
-int displayParameter::writeScreenParameter(uint32_t connectorType, uint32_t connectorId,
-                                           struct ScreenParameter screenParam, uint32_t dirty)
+int displayParameter::readScreenParameter(uint32_t connectorType, uint32_t connectorId,
+                                          struct ScreenParameter *screenParam)
+{
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+    return __readScreenParameter(connectorType, connectorId, screenParam);
+}
+
+int displayParameter::__writeScreenParameter(uint32_t connectorType, uint32_t connectorId,
+                                             struct ScreenParameter screenParam)
 {
     int fd;
     int i;
-    int ret;
     struct Header header;
     struct Screen screen;
     int screenOffset = 0;
@@ -385,18 +441,9 @@ int displayParameter::writeScreenParameter(uint32_t connectorType, uint32_t conn
     int cleanParamIndex = -1;
     struct ScreenParameter oldScreenParam;
 
-    /* make sure this file is writable */
-    ret = checkDisplayParameterFile();
-    if (ret < 0) {
-        dd_error("checkDisplayParameterFile error!");
-        return ret;
-    }
-
-    pthread_rwlock_wrlock(&fileLock);
     fd = open(mParamPath.c_str(), O_RDWR);
     if (fd < 0) {
         dd_error("open %s error!", mParamPath.c_str());
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -407,7 +454,6 @@ int displayParameter::writeScreenParameter(uint32_t connectorType, uint32_t conn
         dd_error("check header name error! name: %s", header.name);
         close(fd);
         sync();
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     }
 
@@ -429,7 +475,6 @@ int displayParameter::writeScreenParameter(uint32_t connectorType, uint32_t conn
         dd_error("Connector type and id not found, and no space to add!");
         close(fd);
         sync();
-        pthread_rwlock_unlock(&fileLock);
         return -1;
     } else if (i == MAX_SCREEN_PARAMS) {
         /* not found type and id, but you can add new param to this offset */
@@ -456,101 +501,60 @@ int displayParameter::writeScreenParameter(uint32_t connectorType, uint32_t conn
     WRITE(fd, &screen, sizeof(screen));
 
     /* 5.write screenParameter */
-    if (dirty == SCREEN_PARAM_DIRTY_ALL) {
-        /* 5.1.update type name */
-        for (i = 0; i < sizeof(connector_type_names) / sizeof(connector_type_names[0]); i++) {
-            if (connector_type_names[i].type == connectorType) {
-                strncpy((char *)screenParam.name, connector_type_names[i].name,
-                        sizeof(screenParam.name));
-                break;
-            }
+    /* 5.1.update type name */
+    for (i = 0; i < sizeof(connector_type_names) / sizeof(connector_type_names[0]); i++) {
+        if (connector_type_names[i].type == connectorType) {
+            strncpy((char *)screenParam.name, connector_type_names[i].name,
+                    sizeof(screenParam.name));
+            break;
         }
-        if (i == sizeof(connector_type_names) / sizeof(connector_type_names[0])) {
-            strncpy((char *)screenParam.name, "unknown", sizeof(screenParam.name));
-        }
-        /* 5.2.update id */
-        screenParam.id = connectorId;
-
-        /* 5.3.update checksum */
-        screenParam.checksum = getCrc32Value((uint8_t *)&screenParam,
-                                             sizeof(screenParam) - sizeof(uint32_t));
-
-        /* 5.4.write all screenParameter */
-        lseek(fd, screenParamOffset, SEEK_SET);
-        WRITE(fd, &screenParam, sizeof(screenParam));
-    } else {
-        /* 5.1.read old screenParameter, because we need to update some of them.  */
-        CLEAR(oldScreenParam);
-        lseek(fd, screenParamOffset, SEEK_SET);
-        READ(fd, &oldScreenParam, sizeof(oldScreenParam));
-
-        /* 5.2.update type name */
-        for (i = 0; i < sizeof(connector_type_names) / sizeof(connector_type_names[0]); i++) {
-            if (connector_type_names[i].type == connectorType) {
-                strncpy((char *)oldScreenParam.name, connector_type_names[i].name,
-                        sizeof(oldScreenParam.name));
-                break;
-            }
-        }
-        if (i == sizeof(connector_type_names) / sizeof(connector_type_names[0])) {
-            strncpy((char *)oldScreenParam.name, "unknown", sizeof(oldScreenParam.name));
-        }
-        /* 5.3.update id */
-        oldScreenParam.id = connectorId;
-
-        /* 5.4.write name and id */
-        lseek(fd, screenParamOffset, SEEK_SET);
-        WRITE(fd, oldScreenParam.name, sizeof(oldScreenParam.name));
-        WRITE(fd, &oldScreenParam.id, sizeof(oldScreenParam.id));
-
-        /* 5.5.update and write screenParameter content  */
-
-        if (dirty & SCREEN_PARAM_DIRTY_CONNECTOR) {
-            memcpy(&oldScreenParam.connector, &screenParam.connector, sizeof(screenParam.connector));
-            lseek(fd, getConnectorParameterOffset(screenParamOffset), SEEK_SET);
-            WRITE(fd, &screenParam.connector, sizeof(screenParam.connector));
-        }
-
-        if (dirty & SCREEN_PARAM_DIRTY_ENHANCE) {
-            memcpy(&oldScreenParam.enhance, &screenParam.enhance, sizeof(screenParam.enhance));
-            lseek(fd, getEnhanceParameterOffset(screenParamOffset), SEEK_SET);
-            WRITE(fd, &screenParam.enhance, sizeof(screenParam.enhance));
-        }
-
-        if (dirty & SCREEN_PARAM_DIRTY_OVERSCAN) {
-            memcpy(&oldScreenParam.overscan, &screenParam.overscan, sizeof(screenParam.overscan));
-            lseek(fd, getOverScanParameterOffset(screenParamOffset), SEEK_SET);
-            WRITE(fd, &screenParam.overscan, sizeof(screenParam.overscan));
-        }
-
-        if (dirty & SCREEN_PARAM_DIRTY_GAMMALUT) {
-            memcpy(&oldScreenParam.gammaLut, &screenParam.gammaLut, sizeof(screenParam.gammaLut));
-            lseek(fd, getGammaLutParameterOffset(screenParamOffset), SEEK_SET);
-            WRITE(fd, &screenParam.gammaLut, sizeof(screenParam.gammaLut));
-        }
-
-        /* 5.6.update checksum */
-        oldScreenParam.checksum = getCrc32Value((uint8_t *)&oldScreenParam,
-                                                sizeof(oldScreenParam) - sizeof(uint32_t));
-        lseek(fd, getCheckSumOffset(screenParamOffset), SEEK_SET);
-        WRITE(fd, &oldScreenParam.checksum, sizeof(oldScreenParam.checksum));
     }
+    if (i == sizeof(connector_type_names) / sizeof(connector_type_names[0])) {
+        strncpy((char *)screenParam.name, "unknown", sizeof(screenParam.name));
+    }
+    /* 5.2.update id */
+    screenParam.id = connectorId;
+
+    /* 5.3.update checksum */
+    screenParam.checksum = getParameterCrc32(screenParam);
+
+    /* 5.4.write all screenParameter */
+    lseek(fd, screenParamOffset, SEEK_SET);
+    WRITE(fd, &screenParam, sizeof(screenParam));
 
     /* 6.verify screenParameter */
     lseek(fd, screenParamOffset, SEEK_SET);
     CLEAR(oldScreenParam);
     READ(fd, &oldScreenParam, sizeof(oldScreenParam));
-    if (oldScreenParam.checksum == getCrc32Value((uint8_t *)&oldScreenParam,
-                                                 sizeof(oldScreenParam) - sizeof(uint32_t))) {
+    if (oldScreenParam.checksum == getParameterCrc32(oldScreenParam)) {
         /* verify okay, update to backup */
         lseek(fd, backupParamOffset, SEEK_SET);
         WRITE(fd, &oldScreenParam, sizeof(oldScreenParam));
+    } else {
+        dd_error("checksum error!!! %x %x", oldScreenParam.checksum, getParameterCrc32(oldScreenParam));
     }
 
     close(fd);
     sync();
-    pthread_rwlock_unlock(&fileLock);
     return 0;
+}
+
+int displayParameter::writeScreenParameter(uint32_t connectorType, uint32_t connectorId,
+                                           const std::function<void(struct ScreenParameter& ScreenParam)> callback)
+{
+    /* make sure this file is writable */
+    int ret = checkDisplayParameterFile();
+    if (ret < 0) {
+        dd_error("checkDisplayParameterFile error!");
+        return ret;
+    }
+
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
+    struct ScreenParameter screenParam;
+    __readScreenParameter(connectorType, connectorId, &screenParam);
+    callback(screenParam);
+    return __writeScreenParameter(connectorType, connectorId, screenParam);
 }
 
 int displayParameter::readConnectorParameter(uint32_t connectorType, uint32_t connectorId,
@@ -559,33 +563,17 @@ int displayParameter::readConnectorParameter(uint32_t connectorType, uint32_t co
     int ret;
     struct ScreenParameter screenParam;
 
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
     CLEAR(*connector);
 
-    ret = readScreenParameter(connectorType, connectorId, &screenParam);
+    ret = __readScreenParameter(connectorType, connectorId, &screenParam);
     if (ret) {
-        dd_error("readScreenParameter error!");
+        dd_error("__readScreenParameter error!");
         return ret;
     }
 
     memcpy(connector, &screenParam.connector, sizeof(*connector));
-
-    return 0;
-}
-
-int displayParameter::writeConnectorParameter(uint32_t connectorType, uint32_t connectorId,
-                                              struct ConnectorParameter connector)
-{
-    int ret;
-    struct ScreenParameter screenParam;
-
-    memcpy(&screenParam.connector, &connector, sizeof(screenParam.connector));
-
-    ret = writeScreenParameter(connectorType, connectorId, screenParam,
-                    SCREEN_PARAM_DIRTY_CONNECTOR);
-    if (ret < 0) {
-        dd_error("writeScreenParameter error!");
-        return ret;
-    }
 
     return 0;
 }
@@ -596,33 +584,17 @@ int displayParameter::readEnhanceParameter(uint32_t connectorType, uint32_t conn
     int ret;
     struct ScreenParameter screenParam;
 
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
     CLEAR(*enhance);
 
-    ret = readScreenParameter(connectorType, connectorId, &screenParam);
+    ret = __readScreenParameter(connectorType, connectorId, &screenParam);
     if (ret) {
-        dd_error("readScreenParameter error!");
+        dd_error("__readScreenParameter error!");
         return ret;
     }
 
     memcpy(enhance, &screenParam.enhance, sizeof(*enhance));
-
-    return 0;
-}
-
-int displayParameter::writeEnhanceParameter(uint32_t connectorType, uint32_t connectorId,
-                                            struct EnhanceParameter enhance)
-{
-    int ret;
-    struct ScreenParameter screenParam;
-
-    memcpy(&screenParam.enhance, &enhance, sizeof(screenParam.enhance));
-
-    ret = writeScreenParameter(connectorType, connectorId, screenParam,
-                               SCREEN_PARAM_DIRTY_ENHANCE);
-    if (ret < 0) {
-        dd_error("writeScreenParameter error!");
-        return ret;
-    }
 
     return 0;
 }
@@ -633,33 +605,17 @@ int displayParameter::readOverScanParameter(uint32_t connectorType, uint32_t con
     int ret;
     struct ScreenParameter screenParam;
 
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
     CLEAR(*overscan);
 
-    ret = readScreenParameter(connectorType, connectorId, &screenParam);
+    ret = __readScreenParameter(connectorType, connectorId, &screenParam);
     if (ret) {
-        dd_error("readScreenParameter error!");
+        dd_error("__readScreenParameter error!");
         return ret;
     }
 
     memcpy(overscan, &screenParam.overscan, sizeof(*overscan));
-
-    return 0;
-}
-
-int displayParameter::writeOverScanParameter(uint32_t connectorType, uint32_t connectorId,
-                                             struct OverScanParameter overscan)
-{
-    int ret;
-    struct ScreenParameter screenParam;
-
-    memcpy(&screenParam.overscan, &overscan, sizeof(screenParam.overscan));
-
-    ret = writeScreenParameter(connectorType, connectorId, screenParam,
-                               SCREEN_PARAM_DIRTY_OVERSCAN);
-    if (ret < 0) {
-        dd_error("writeScreenParameter error!");
-        return ret;
-    }
 
     return 0;
 }
@@ -670,33 +626,17 @@ int displayParameter::readGammaLutParameter(uint32_t connectorType, uint32_t con
     int ret;
     struct ScreenParameter screenParam;
 
+    std::lock_guard<std::mutex> lock(mDeviceMutex);
+
     CLEAR(*gammaLut);
 
-    ret = readScreenParameter(connectorType, connectorId, &screenParam);
+    ret = __readScreenParameter(connectorType, connectorId, &screenParam);
     if (ret) {
-        dd_error("readScreenParameter error!");
+        dd_error("__readScreenParameter error!");
         return ret;
     }
 
     memcpy(gammaLut, &screenParam.gammaLut, sizeof(*gammaLut));
-
-    return 0;
-}
-
-int displayParameter::writeGammaLutParameter(uint32_t connectorType, uint32_t connectorId,
-                                             struct GammaLutParameter gammaLut)
-{
-    int ret;
-    struct ScreenParameter screenParam;
-
-    memcpy(&screenParam.gammaLut, &gammaLut, sizeof(screenParam.gammaLut));
-
-    ret = writeScreenParameter(connectorType, connectorId, screenParam,
-                               SCREEN_PARAM_DIRTY_GAMMALUT);
-    if (ret < 0) {
-        dd_error("writeScreenParameter error!");
-        return ret;
-    }
 
     return 0;
 }

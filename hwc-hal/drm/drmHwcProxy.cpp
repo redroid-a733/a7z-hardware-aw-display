@@ -252,4 +252,29 @@ int DrmHwcProxy::forceRepluginExternalDisplay(void)
     return 0;
 }
 
+int DrmHwcProxy::getConnectorPriority(std::vector<DrmPriorityInfo>& info)
+{
+    return mDevicePool.getConnectorPriority(info);
+}
+
+int DrmHwcProxy::setConnectorPriority(const std::vector<DrmPriorityInfo>& info)
+{
+    return mDevicePool.setConnectorPriority(info);
+}
+
+int DrmHwcProxy::forceRefreshDisplay(void)
+{
+    return mDevicePool.refreshEventInject();
+}
+
+std::string DrmHwcProxy::getDynamicLogoName(int display)
+{
+    return mDevicePool.getDynamicLogoName(display);
+}
+
+int DrmHwcProxy::setDynamicLogoName(int display, const std::string& logo)
+{
+    return mDevicePool.setDynamicLogoName(display, logo);
+}
+
 } // namespace sunxi

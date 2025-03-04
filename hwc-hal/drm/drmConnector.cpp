@@ -45,6 +45,9 @@ std::unique_ptr<DrmConnector> DrmConnector::create(
         {"pixelformat", &connector->mPixelFormatProp},
         {"dynamicrange_support", &connector->mDynamicRangeCapProp},
         {"dynamicrange", &connector->mDynamicRangeProp},
+        {"hw_id", &connector->mHWIdProp},
+        {"priority", &connector->mPriorityProp},
+        {"best_crtc", &connector->mBestCrtcProp},
     };
 
     DLOGD_IF(kTagDRMKMS, "Loading properties for connector: %" PRIu32, connectorId);
@@ -326,18 +329,37 @@ std::string DrmConnector::encoderInfoString() const
 
 int DrmConnector::priority() const
 {
-    switch (mType) {
-        case DRM_MODE_CONNECTOR_DSI        : return 102;
-        case DRM_MODE_CONNECTOR_LVDS       : return 101;
-        case DRM_MODE_CONNECTOR_eDP        : return 100;
-        case DRM_MODE_CONNECTOR_HDMIA      : return 4;
-        case DRM_MODE_CONNECTOR_HDMIB      : return 4;
-        case DRM_MODE_CONNECTOR_DisplayPort: return 3;
-        case DRM_MODE_CONNECTOR_Composite  : return 2;
-        case DRM_MODE_CONNECTOR_VGA        : return 1;
-        case DRM_MODE_CONNECTOR_WRITEBACK  : return 0;
-        default: return 0;
+    if (mPriority < 0) {
+        if ((int)mPriorityProp.getValue() < 0) {
+            switch (mType) {
+                case DRM_MODE_CONNECTOR_DSI        : return 9;
+                case DRM_MODE_CONNECTOR_DPI        : return 8;
+                case DRM_MODE_CONNECTOR_LVDS       : return 7;
+                case DRM_MODE_CONNECTOR_eDP        : return 6;
+                case DRM_MODE_CONNECTOR_HDMIA      : return 5;
+                case DRM_MODE_CONNECTOR_HDMIB      : return 5;
+                case DRM_MODE_CONNECTOR_DisplayPort: return 4;
+                case DRM_MODE_CONNECTOR_Composite  : return 3;
+                case DRM_MODE_CONNECTOR_VGA        : return 2;
+                case DRM_MODE_CONNECTOR_WRITEBACK  : return 1;
+                default: DLOGW("connectorType %d not support priority!"); return 0;
+            }
+        } else {
+            return mPriorityProp.getValue();
+        }
     }
+    return mPriority;
+}
+
+int DrmConnector::bestCrtc() const
+{
+    if (mBestCrtc < 0) {
+        if ((int)mBestCrtcProp.getValue() < 0)
+            return 0;
+        else
+            return mBestCrtcProp.getValue();
+    }
+    return mBestCrtc;
 }
 
 } // namespace sunxi

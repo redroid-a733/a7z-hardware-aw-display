@@ -30,6 +30,9 @@
 #include "drmPipeline.h"
 #include "displayconfig-service.h"
 #include "utils/Errors.h"
+#ifdef HWC_DISPPARAM_SUPPORTED
+#include "displayParameter.h"
+#endif
 
 namespace sunxi {
 
@@ -309,7 +312,9 @@ int DrmDeviceFactory::updateDisplays2()
             const DrmPipeline& pipeline = display->pipeline();
             if (pipeline.varyFrom(map.crtc, map.connector)) {
                 std::shared_ptr<DrmPipeline> newpipeline = mMaster->getOrCreatePipeline(map.crtc, map.connector);
-                display->setPipeline(newpipeline);
+                display->setActive(false);
+                display = createDisplay(newpipeline);
+                mConnectedDisplays.erase(i);
             }
             newDisplays.emplace(i, display);
             ConnectedInfo c{i, 1, display, -1};
@@ -352,6 +357,49 @@ int DrmDeviceFactory::updateDisplays2()
 
     lock.unlock();
     mDeviceManager->deviceChangedEventProcess(displayList);
+
+#ifdef HWC_DISPPARAM_SUPPORTED
+    struct Screen screen;
+    for (int i = 0; i < MAX_SCREEN_PARAMS; i++) {
+        if (sunxi::displayParameter::getMutableInstance().readScreen(i, &screen) ||
+            !screen.connectorType)
+            continue;
+
+        sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+            screen.connectorType, screen.connectorId,
+            [&](sunxi::ScreenParameter& screenParam){
+                screenParam.enable = 0;
+            });
+    }
+
+    int i = 0;
+    for (auto map = mapping.begin(); map != mapping.end(); ++map) {
+        if (!mDynamicLogo.count(i)) {
+            /* load logo name during initialization */
+            sunxi::ScreenParameter screenParam;
+            sunxi::displayParameter::getMutableInstance().readScreenParameter(
+                    map->connector->type(), map->connector->hwId(), &screenParam);
+            mDynamicLogo.emplace(i, std::string((const char *)screenParam.connector.logo));
+        }
+
+        sunxi::displayParameter::getMutableInstance().writeScreenParameter(
+            map->connector->type(), map->connector->hwId(),
+            [&](sunxi::ScreenParameter& screenParam){
+                screenParam.enable              = 1;
+                screenParam.connector.de_id     = map->crtc->getIndexInResourcesArray();
+                screenParam.connector.priority  = map->connector->priority();
+                screenParam.connector.best_crtc = map->connector->bestCrtc();
+
+                memset(screenParam.connector.logo, 0, sizeof(screenParam.connector.logo));
+                std::copy(mDynamicLogo[i].begin(),
+                          mDynamicLogo[i].begin() + sizeof(screenParam.connector.logo) - 1,
+                          screenParam.connector.logo);
+            });
+
+        i++;
+    }
+#endif
+
     DLOGD("-- updateDisplays2 END --");
 
     return 0;
@@ -456,6 +504,12 @@ int DrmDeviceFactory::hotplugEventInject(int displayId, int connected)
     }
 
     return 0;
+}
+
+int DrmDeviceFactory::refreshEventInject()
+{
+    std::future<int> result = scheduleDisplayUpdate();
+    return result.get();
 }
 
 // NOTE: !!! call from HIDL vbinder thread !!!
@@ -675,6 +729,44 @@ int DrmDeviceFactory::writeback(int displayId, buffer_handle_t outbuf, int* fenc
     DLOGW("Can't find display %d", displayId);
     return -ENODEV;
 }
+
+int DrmDeviceFactory::getConnectorPriority(std::vector<DrmHwcProxy::DrmPriorityInfo>& info)
+{
+    mMaster->traverseConnectors([&](DrmConnector* connector) {
+        if (connector) {
+            DrmHwcProxy::DrmPriorityInfo tmp;
+            tmp.connectorType = connector->type();
+            tmp.connectorId   = connector->hwId();
+            tmp.priority      = connector->priority();
+            info.push_back(tmp);
+        }
+    });
+    return 0;
+}
+
+int DrmDeviceFactory::setConnectorPriority(const std::vector<DrmHwcProxy::DrmPriorityInfo>& info)
+{
+    for (auto it = info.begin(); it != info.end(); ++it) {
+        mMaster->traverseConnectors([&](DrmConnector* connector) {
+            if (connector && it->connectorType == connector->type() &&
+                it->connectorId == connector->hwId()) {
+                connector->setPriority(it->priority);
+            }
+        });
+    }
+    return 0;
+}
+
+std::string DrmDeviceFactory::getDynamicLogoName(int display)
+{
+    return mDynamicLogo.count(display) ? mDynamicLogo[display] : std::string();
+};
+
+int DrmDeviceFactory::setDynamicLogoName(int display, const std::string& logo)
+{
+    mDynamicLogo[display] = logo;
+    return 0;
+};
 
 using android::base::StringPrintf;
 void DrmDeviceFactory::dump(std::string& out)

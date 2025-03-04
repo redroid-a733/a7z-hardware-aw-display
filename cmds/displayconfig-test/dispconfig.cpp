@@ -1,6 +1,7 @@
 
 #include <getopt.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <drm_fourcc.h>
 #include <xf86drm.h>
@@ -21,6 +22,7 @@ using ::aidl::vendor::display::config::IDisplayConfig2;
 using ::aidl::vendor::display::config::LayerMode;
 using ::aidl::vendor::display::config::ScreenMargin;
 using ::aidl::vendor::display::config::PixelFormat;
+using ::aidl::vendor::display::config::DrmPriorityInfo;
 
 class Client {
 public:
@@ -39,6 +41,10 @@ public:
     std::string backend();
     int setMode(int display, const DrmModeInfo& mode);
     int setEnhanceComponent(int display, EnhanceItem item, int value);
+    std::vector<DrmPriorityInfo> getConnectorPriority();
+    void setConnectorPriority(std::vector<DrmPriorityInfo> info) { mDisplayConfig->setConnectorPriority(info, &mRetCode); };
+    std::string getDynamicLogoName(int32_t display) { std::string tmp; mDisplayConfig->getDynamicLogoName(display, &tmp); return tmp; };
+    int setDynamicLogoName(int32_t display, std::string logo) { mDisplayConfig->setDynamicLogoName(display, logo, &mRetCode); return mRetCode; };
 
     void switchMode(int display, int mode)     { mDisplayConfig->setActiveMode(display, mode, &mRetCode); }
     void set3DLayerMode(int display, int mode) { mDisplayConfig->set3DLayerMode(display, static_cast<LayerMode>(mode), &mRetCode); };
@@ -95,6 +101,13 @@ int Client::setEnhanceComponent(int display, EnhanceItem item, int value)
     int ret = 0;
     mDisplayConfig->setEnhanceComponent(display, item, value, &ret);
     return ret;
+}
+
+std::vector<DrmPriorityInfo> Client::getConnectorPriority()
+{
+    std::vector<DrmPriorityInfo> info;
+    mDisplayConfig->getConnectorPriority(&info);
+    return info;
 }
 
 void Client::dump()
@@ -200,6 +213,11 @@ void Client::dump() {
 
 #endif
 
+struct connectorInfo {
+    int type;
+    int id;
+};
+
 struct usropt {
     int printmodes;
     int dumpinfo;
@@ -225,6 +243,12 @@ struct usropt {
     int temperature;
     int aisr;
     int whitepoint;
+
+    // connector
+    int printPriority;
+    std::vector<connectorInfo> drmPriorityList;
+    int printLogo;
+    std::string logo;
 };
 
 static struct usropt inputopt;
@@ -252,6 +276,12 @@ static void usage(char *name)
     fprintf(stderr, "   --temperature <0~100> : update the display color temperature\n");
     fprintf(stderr, "   --aisr        <0/1>   : disable or enable AISR postprocess\n");
     fprintf(stderr, "   --whitepoint  r,g,b   : adjust color gamut whitepoint\n");
+
+    fprintf(stderr, "\nConnector :\n");
+    fprintf(stderr, "   --set-priority type,id,type,id... : update priority\n");
+    fprintf(stderr, "   --get-priority                    : print priority\n");
+    fprintf(stderr, "   --set-logo     name             : set dynamic logo name\n");
+    fprintf(stderr, "   --get-logo                      : get dynamic logo name\n");
 }
 
 static struct option long_options[] = {
@@ -262,6 +292,10 @@ static struct option long_options[] = {
     {"temperature", required_argument, nullptr, 'e'},
     {"aisr", required_argument, nullptr, 'i'},
     {"whitepoint", required_argument, nullptr, 'w'},
+    {"set-priority", required_argument, nullptr, 0},
+    {"get-priority", no_argument, nullptr, 0},
+    {"set-logo", required_argument, nullptr, 0},
+    {"get-logo", no_argument, nullptr, 0},
     {nullptr, 0, nullptr, 0}
 };
 
@@ -385,6 +419,52 @@ static void parseOpt(int argc, char** argv)
                 break;
             case 'i':
                 inputopt.aisr = strtoul(optarg, NULL, 0);
+                break;
+            case 0:
+                if (!strcmp(long_options[option_index].name, "set-priority")) {
+                    if (optarg) {
+                        char *token;
+                        char *rest = optarg;
+                        int type, id;
+
+                        while ((token = strtok_r(rest, ",", &rest)) != NULL) {
+                            type = strtol(token, NULL, 10);
+
+                            if ((token = strtok_r(rest, ",", &rest)) != NULL) {
+                                id = strtol(token, NULL, 10);
+                            } else {
+                                usage(argv[0]);
+                                exit(1);
+                            }
+
+                            /* connectorInfo must be unique */
+                            if (std::find_if(inputopt.drmPriorityList.begin(), inputopt.drmPriorityList.end(),
+                                        [&](connectorInfo connector){
+                                            return connector.type == type && connector.id == id;
+                                        }) != inputopt.drmPriorityList.end()) {
+                                usage(argv[0]);
+                                exit(1);
+                            }
+
+                            connectorInfo connector;
+                            connector.type = type;
+                            connector.id = id;
+                            inputopt.drmPriorityList.push_back(connector);
+                        }
+                        if (!inputopt.drmPriorityList.size()) {
+                            usage(argv[0]);
+                            exit(1);
+                        }
+                    }
+                } else if (!strcmp(long_options[option_index].name, "get-priority")) {
+                    inputopt.printPriority = 1;
+                } else if (!strcmp(long_options[option_index].name, "set-logo")) {
+                    if (optarg) {
+                        inputopt.logo = optarg;
+                    }
+                } else if (!strcmp(long_options[option_index].name, "get-logo")) {
+                    inputopt.printLogo = 1;
+                }
                 break;
             case 'h':
             default:
@@ -622,5 +702,56 @@ int main(int argc, char** argv) {
         printf("set display.%d White Point 0x%08x ret: %d\n", inputopt.display, inputopt.whitepoint,
                 ret);
     }
+
+#ifdef VENDOR_DISPLAY_CONFIG_AIDL
+    if (inputopt.printPriority != 0) {
+        std::vector<DrmPriorityInfo> priorities = hwclient.getConnectorPriority();
+        for (unsigned int i = 0; i < priorities.size(); i++) {
+            printf("type %2d id %2d priority %d\n", priorities[i].connectorType, priorities[i].connectorId,
+                    priorities[i].priority);
+        }
+    }
+    if (inputopt.drmPriorityList.size() != 0) {
+        std::vector<DrmPriorityInfo> priorities = hwclient.getConnectorPriority();
+        if (inputopt.drmPriorityList.size() != priorities.size()) {
+            usage(argv[0]);
+            exit(1);
+        }
+
+        std::vector<DrmPriorityInfo> new_priorities;
+        for (unsigned int i = 0; i < inputopt.drmPriorityList.size(); i++) {
+            unsigned int j = 0;
+            for (j = 0; j < priorities.size(); j++) {
+                if (priorities[j].connectorType == inputopt.drmPriorityList[i].type &&
+                    priorities[j].connectorId == inputopt.drmPriorityList[i].id)
+                    break;
+            }
+            if (j == priorities.size()) {
+                usage(argv[0]);
+                exit(1);
+            }
+
+            DrmPriorityInfo info;
+            info.connectorType = inputopt.drmPriorityList[i].type;
+            info.connectorId = inputopt.drmPriorityList[i].id;
+            info.priority = priorities[i].priority;
+            new_priorities.push_back(info);
+        }
+
+        for (unsigned int i = 0; i < new_priorities.size(); i++)
+            printf("type %2d id %2d priority %d\n", new_priorities[i].connectorType,
+                    new_priorities[i].connectorId, new_priorities[i].priority);
+
+        hwclient.setConnectorPriority(new_priorities);
+    }
+
+    if (inputopt.printLogo != 0) {
+        printf("display.%d logo: %s\n", inputopt.display, hwclient.getDynamicLogoName(inputopt.display).c_str());
+    }
+    if (!inputopt.logo.empty()) {
+        printf("display.%d logo: %s\n", inputopt.display, inputopt.logo.c_str());
+        hwclient.setDynamicLogoName(inputopt.display, inputopt.logo);
+    }
+#endif
     return 0;
 }
