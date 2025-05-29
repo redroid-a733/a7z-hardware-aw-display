@@ -47,6 +47,18 @@ static int drm_pq_fcm_proc(int cmd, unsigned long *arg_in)
     return ioctl(drmfd, DRM_IOCTL_SUNXI_PQ_PROC, arg);
 }
 
+static int drm_pq_lcd_para_proc(int cmd, unsigned long *arg_in)
+{
+    unsigned long arg[4];
+
+    UNUSED(cmd);
+    arg[0] = arg_in[0];
+    arg[1] = arg_in[1];
+    arg[2] = arg_in[2];
+    arg[3] = sizeof(struct fcm_info);
+    return ioctl(drmfd, DRM_IOCTL_SUNXI_PQ_PROC, arg);
+}
+
 static int drm_pq_csc_proc(int cmd, unsigned long *arg_in)
 {
     UNUSED(cmd);
@@ -80,6 +92,7 @@ static int drm_pq_csc_proc(int cmd, unsigned long *arg_in)
         info->enhance.saturation = e->saturation;
         info->enhance.hue = e->hue;
     } else {
+        free(info);
         return -1;
     }
 
@@ -99,6 +112,8 @@ static int drm_pq_csc_proc(int cmd, unsigned long *arg_in)
             memcpy(&m->matrix, &info->matrix.matrix, sizeof(m->matrix));
         }
     }
+
+    free(info);
     return ret;
 }
 
@@ -106,7 +121,7 @@ int pq_ioctl(int request, unsigned long *arg)
 {
     int cmd_map[] = {DISP_PQ_PROC, DISP_LCD_SET_GAMMA_TABLE,
                      DISP_LCD_GET_GAMMA_TABLE, DISP_LCD_GAMMA_CORRECTION_ENABLE,
-                     PQ_COLOR_MATRIX,};
+                     PQ_COLOR_MATRIX, DISP_RELOAD_LCD,};
     bool found = false;
     int *cmd;
 
@@ -132,6 +147,8 @@ int pq_ioctl(int request, unsigned long *arg)
             return drm_pq_fcm_proc(request, arg);
         if (arg[0] == PQ_COLOR_MATRIX)
             return drm_pq_csc_proc(request, arg);
+        if (request == DISP_RELOAD_LCD)
+            return drm_pq_lcd_para_proc(request, arg);
         cmd = (void *)arg[2];
         if (arg[1] & (1 << 4)) {
             *cmd = PQ_READ;

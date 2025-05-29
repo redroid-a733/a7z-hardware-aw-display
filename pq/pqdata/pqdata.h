@@ -34,7 +34,7 @@ struct pqdata {
     const void* data;
 };
 
-int pqdata_load(struct pqdata **out);
+int pqdata_load(const char *file_name, struct pqdata **out);
 void pqdata_free(struct pqdata *p);
 
 #endif

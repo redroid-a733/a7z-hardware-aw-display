@@ -42,6 +42,7 @@ std::unique_ptr<DrmCrtc> DrmCrtc::create(
         {"SUNXI_CTM", &crtc->mColorMatrix},
         {"FEATURE", &crtc->mFeatureBlob},
         {"FRAME_RATE_CHANGE", &crtc->mFrameRateChange},
+        {"SMC_MASTER_ENABLED", &crtc->mSmcMasterEnable},
     };
 
     PropertyCallback callback = [&](const char* name, uint64_t value) {

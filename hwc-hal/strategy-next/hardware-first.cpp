@@ -80,11 +80,15 @@ private:
         return zoom.x != 1.0f || zoom.y != 1.0f;
     }
 
+    static void updateHardwareLimits(FeatureMask& req, const std::shared_ptr<Layer>& layer, bool scale);
+    bool shouldSplitLayer(ConstraintType constraint, const FeatureMask& req);
+    bool layerSplit(ConstraintType constraint, const std::shared_ptr<Layer>& layer, LayerSet* set);
+
     HungarianMatch mHungarianAlgo;
     /* mReservedPlanes: reserve planes for video layer */
     /* mNeedlessPlanes: reserved planes that not using by Planning process */
-    std::unordered_map<hwc2_layer_t, PlaneIdx> mReservedPlanes;
-    std::unordered_map<hwc2_layer_t, PlaneIdx> mNeedlessPlanes;
+    std::unordered_map<hwc2_layer_t, ReserveInfo> mReservedPlanes;
+    std::unordered_map<hwc2_layer_t, ReserveInfo> mNeedlessPlanes;
 
     /* hardware scaler count on shared scaler mode */
     int mScalerAvailable = 0;
@@ -118,12 +122,14 @@ private:
 class StrategyHardwareFirst::LayerSet : public PlaneData {
 public:
     LayerSet();
-    LayerSet(FeatureMask features);
+    LayerSet(const FeatureMask& features);
+    LayerSet(const LayerSet& rhs);
 
     bool intersect(const std::shared_ptr<Layer>& layer) const;
     bool merge(const std::shared_ptr<Layer>& layer, ScaleFactor_t& scale);
     void insert(const std::shared_ptr<Layer>& layer, const ScaleFactor_t& scale);
     void updateDisplayRegion(hwc_rect_t region);
+    void setPlaneLimits(ConstraintType constraint);
 
     friend class StrategyHardwareFirst;
 
@@ -141,25 +147,31 @@ private:
 
     /* layer node for HungarianMatch */
     LayerNode mNode;
+
+    bool mSplitEnabled{false};
+    std::shared_ptr<LayerSet> mExtraLayerSet; // extra LayerSet for split layer
 };
 
 StrategyHardwareFirst::LayerSet* StrategyHardwareFirst::LayerSet::sEmptyLayerSet =
         new StrategyHardwareFirst::LayerSet();
 
-StrategyHardwareFirst::LayerSet::LayerSet() : mLayerFeature(0)
+StrategyHardwareFirst::LayerSet::LayerSet()
 {
     Id = 0;
-    mNode.request = 0;
+    initFeatureMask(mLayerFeature);
+    initFeatureMask(mNode.request);
     mNode.assign = 0;
     mScale.x = mScale.y = 1.0f;
 }
 
-StrategyHardwareFirst::LayerSet::LayerSet(FeatureMask feature) : mLayerFeature(feature)
+StrategyHardwareFirst::LayerSet::LayerSet(const FeatureMask& feature) : mLayerFeature(feature)
 {
     mNode.request = feature;
     mNode.assign = std::nullopt;
     mScale.x = mScale.y = 1.0f;
 }
+
+StrategyHardwareFirst::LayerSet::LayerSet(const LayerSet& rhs) : LayerSet(rhs.mLayerFeature) {}
 
 static inline bool rectangle_intersect(const hwc_rect_t& a, const hwc_rect_t& b)
 {
@@ -192,8 +204,11 @@ bool StrategyHardwareFirst::LayerSet::merge(
 {
     /* only support one afbc/tfbc layer per channel */
     FeatureMask request = layer->featureMask();
-    if ((request != mLayerFeature) || (mLayerFeature & ePlaneFeatureAFBD) ||
-            (mLayerFeature & ePlaneFeatureTFBD))
+    StrategyHardwareFirst::updateHardwareLimits(request, layer, scalerRequired(scale)); // update line buffer limits
+
+    if ((request.mask != mLayerFeature.mask) || !hardwareLimitSatisfy(mLayerFeature, request) ||
+            (mLayerFeature.mask & ePlaneFeatureAFBD) || (mLayerFeature.mask & ePlaneFeatureTFBD) ||
+            mSplitEnabled)
         return false;
 
     /* not support 2 soild color layer at one channel */
@@ -250,6 +265,23 @@ void StrategyHardwareFirst::LayerSet::updateDisplayRegion(hwc_rect_t region)
     mDisplayRegions.push_back(region);
 }
 
+void StrategyHardwareFirst::LayerSet::setPlaneLimits(ConstraintType constraint)
+{
+    if (!mNode.assign) {
+        DLOGE("not assign with a plane yet, should not happen !!!");
+        return;
+    }
+    PlaneIdx id = *mNode.assign;
+    for (const PlaneInfo& info : constraint.HardwarePlanes) {
+        if (info.id == id) {
+            mLayerFeature.limit.maxRgbWidth = info.features.limit.maxRgbWidth;
+            mLayerFeature.limit.maxYuvWidth = info.features.limit.maxYuvWidth;
+            return;
+        }
+    }
+    DLOGE("invalid plane id %d, should not happen !!!", id);
+}
+
 StrategyHardwareFirst::StrategyHardwareFirst()
     : StrategyBase("HardwareFirst-V2"), mChannelExhausted(0), mGpuCompositonLayerCnt(0)
 {
@@ -299,18 +331,30 @@ int StrategyHardwareFirst::initAssignment(
     // Assume only one scaler available in shared scaler mode
     mScalerAvailable = constraint.SharedScaler ? 1 : constraint.HardwarePlanes.size();
 
+    // split detect function for HungarianMatch reserve plane
+    SplitDetectFunction splitdetect = [&](const FeatureMask& reqfet) {
+        return shouldSplitLayer(constraint, reqfet);
+    };
+
     if (mNeedClientTarget) {
         auto id = context->FramebufferTarget->id();
         if (mReservedPlanes.count(id) == 0) {
-            auto planeId = mHungarianAlgo.reservePlane(context->FramebufferTarget->featureMask());
-            if (planeId) {
-                mReservedPlanes.emplace(id, *planeId);
-                DLOGD_IF(kTagStrategy, "reserved plane for client target: plane=%d", *planeId);
+            FeatureMask feature = context->FramebufferTarget->featureMask();
+            ScaleFactor_t zoom = computeLayerZoomFactor(
+                    context->FramebufferTarget, constraint.ScreenTransformMatrix);
+            updateHardwareLimits(feature, context->FramebufferTarget, scalerRequired(zoom));
+            DLOGD_IF(kTagStrategy, "layer zoom.x=%f zoom.y=%f", zoom.x, zoom.y);
+            DLOGD_IF(kTagStrategy, "plane line buffer request maxRgbWidth=%d maxYuvWidth=%d compressedBufferStride=%d", feature.limit.maxRgbWidth, feature.limit.maxYuvWidth, feature.limit.compressedBufferStride);
+            DLOGD_IF(kTagStrategy, "shouldSplitLayer=%d", splitdetect(feature));
+
+            auto info = mHungarianAlgo.reservePlane(feature, splitdetect);
+            if (info) {
+                mReservedPlanes.emplace(id, *info);
+                DLOGD_IF(kTagStrategy,
+                         "reserved plane for client target: L=%d R=%d split=%d", info->LHalfPlaneId, info->RHalfPlaneId, info->split);
                 mBandwidthRecord.add(computeLayerMemoryFootprint(context->FramebufferTarget));
 
                 if (constraint.SharedScaler) {
-                    ScaleFactor_t zoom = computeLayerZoomFactor(
-                            context->FramebufferTarget, constraint.ScreenTransformMatrix);
                     if (scalerRequired(zoom)) {
                         mScalerAvailable -= 1;
                         DLOGD_IF(kTagStrategy, "reserved SCALER for client target");
@@ -318,6 +362,21 @@ int StrategyHardwareFirst::initAssignment(
                 }
             } else {
                 DLOGE("can't reserved plane for client target !");
+                DLOGE(
+                    "Client Target line buffer request maxRgbWidth=%d "
+                    "maxYuvWidth=%d compressedBufferStride=%d, mask=0x%" PRIx64,
+                    feature.limit.maxRgbWidth, feature.limit.maxYuvWidth,
+                    feature.limit.compressedBufferStride, feature.mask);
+                for (auto& info : constraint.HardwarePlanes) {
+                    DLOGE(
+                        " Plane %d: maxRgbWidth=%d maxYuvWidth=%d "
+                        "compressedBufferStride=%d, "
+                        "mask=0x%" PRIx64,
+                        info.id, info.features.limit.maxRgbWidth,
+                        info.features.limit.maxYuvWidth,
+                        info.features.limit.compressedBufferStride,
+                        info.features.mask);
+                }
             }
         }
     }
@@ -355,11 +414,11 @@ int StrategyHardwareFirst::initAssignment(
                     }
                     scalerNeed = scalerRequired(zoom) ? 1 : 0;
                 }
-                auto planeId = mHungarianAlgo.reservePlane(layer->featureMask());
-                if (planeId) {
+                auto info = mHungarianAlgo.reservePlane(layer->featureMask(), splitdetect);
+                if (info) {
                     mScalerAvailable -= scalerNeed;
-                    mReservedPlanes.emplace(layer->id(), *planeId);
-                    DLOGD_IF(kTagStrategy, "reserved plane: layer %" PRId64 " plane=%d", layer->id(), *planeId);
+                    mReservedPlanes.emplace(layer->id(), *info);
+                    DLOGD_IF(kTagStrategy, "reserved plane: layer %" PRId64 " L=%d R=%d", layer->id(), info->LHalfPlaneId, info->RHalfPlaneId);
                 }
             });
 
@@ -439,8 +498,10 @@ StrategyHardwareFirst::AssignRetCode StrategyHardwareFirst::doAssignment(
                     size_t memoryFootprint =
                             computeLayerMemoryFootprint(context->FramebufferTarget);
                     if (mBandwidthRecord.avaliable() < memoryFootprint) {
-                        DLOGI_IF(kTagStrategy, "No enought memory bandwidth for client target");
-                        return ASSIGN_FAILED_NO_CLIENT_TARGET_CHANNEL;
+                        DLOGW_IF(kTagStrategy, "No enought memory bandwidth for client target");
+                        DLOGW_IF(kTagStrategy, "Memory bandwidth available: %zu client target: %zu", mBandwidthRecord.avaliable(), memoryFootprint);
+                        /* We will not failed out here for client target! */
+                        /* return ASSIGN_FAILED_NO_CLIENT_TARGET_CHANNEL; */
                     }
                     mBandwidthRecord.add(memoryFootprint);
                 }
@@ -532,20 +593,98 @@ std::optional<size_t> StrategyHardwareFirst::mergeToPreviousPlane(
     return std::optional<size_t>{matchIndex};
 }
 
+/*
+ * update the line buffer limit requirement,
+ */
+void StrategyHardwareFirst::updateHardwareLimits(
+        FeatureMask& req, const std::shared_ptr<Layer>& layer, bool scale)
+{
+    // we only check linebuffer limit when scale required
+    req.limit.maxYuvWidth = 0;
+    req.limit.maxRgbWidth = 0;
+    if (scale) {
+        Rect crop(layer->sourceCrop());
+        int w = crop.width();
+        int h = crop.height();
+        int32_t rotate = static_cast<int32_t>(layer->transform());
+        if (rotate & HAL_TRANSFORM_ROT_90) {
+            std::swap(w, h);
+        }
+
+        if (isYuvFormat(layer)) {
+            req.limit.maxYuvWidth = w;
+            req.limit.maxRgbWidth = 0;
+        } else {
+            req.limit.maxYuvWidth = 0;
+            req.limit.maxRgbWidth = w;
+        }
+    }
+
+    // compressed buffer stride
+    req.limit.compressedBufferStride = 0;
+    if ((req.mask & ePlaneFeatureAFBD) || (req.mask & ePlaneFeatureTFBD)) {
+        Rect crop(layer->sourceCrop());
+        req.limit.compressedBufferStride = crop.width();
+    }
+}
+
+bool StrategyHardwareFirst::shouldSplitLayer(ConstraintType constraint, const FeatureMask& req) {
+    if (((req.mask & ePlaneFeatureAFBD) || (req.mask & ePlaneFeatureTFBD)) &&
+        (req.limit.compressedBufferStride > constraint.MaxRgbWidth))
+        return true;
+    if (req.mask & ePlaneFeatureVideo) {
+        return ((req.limit.maxYuvWidth >= constraint.MaxYuvWidth) &&
+                (req.limit.maxYuvWidth % 4 == 0));
+    } else {
+        return req.limit.maxRgbWidth >= constraint.MaxRgbWidth;
+    }
+}
+
+bool StrategyHardwareFirst::layerSplit(ConstraintType constraint,
+                                       const std::shared_ptr<Layer>& layer,
+                                       LayerSet* set) {
+    if (shouldSplitLayer(constraint, set->mNode.request)) {
+        if (isYuvFormat(layer)) {
+            set->mNode.request.limit.maxYuvWidth /= 2;
+            set->mNode.request.limit.compressedBufferStride /= 2;
+            set->mSplitEnabled = true;
+            set->mExtraLayerSet = std::make_shared<LayerSet>(*set);
+            set->SplitMode = SPLIT_LEFT_HALF;
+            set->mExtraLayerSet->SplitMode = SPLIT_RIGHT_HALF;
+            set->mExtraLayerSet->mNode = set->mNode;
+            return true;
+        } else {
+            set->mNode.request.limit.maxRgbWidth /= 2;
+            set->mNode.request.limit.compressedBufferStride /= 2;
+            set->mSplitEnabled = true;
+            set->mExtraLayerSet = std::make_shared<LayerSet>(*set);
+            set->SplitMode = SPLIT_LEFT_HALF;
+            set->mExtraLayerSet->SplitMode = SPLIT_RIGHT_HALF;
+            set->mExtraLayerSet->mNode = set->mNode;
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline bool isReserveSplitPlanes(const std::optional<ReserveInfo>& reserve)
+{
+    return (reserve && reserve->split);
+}
+
 std::pair<int, std::shared_ptr<StrategyHardwareFirst::LayerSet>>
 StrategyHardwareFirst::dispatchToNewPlane(
         ConstraintType constraint, const std::shared_ptr<Layer>& layer)
 {
     auto id = layer->id();
+    std::optional<ReserveInfo> reservePlanes;
     std::optional<PlaneIdx> target;
 
     if (mReservedPlanes.count(id)) {
-        target = mReservedPlanes[id];
+        reservePlanes = mReservedPlanes[id];
+        target = mReservedPlanes[id].LHalfPlaneId;
         mReservedPlanes.erase(id);
     }
-
-    std::shared_ptr<LayerSet> newplane =
-            std::make_shared<LayerSet>(layer->featureMask());
 
     // Check hardware scaler available when shared scaler enabled.
     // Note: We only check the scaler available count on non-reserved-planes,
@@ -553,16 +692,43 @@ StrategyHardwareFirst::dispatchToNewPlane(
     ScaleFactor_t zoom = computeLayerZoomFactor(layer, constraint.ScreenTransformMatrix);
     int need = 0;
     if (constraint.SharedScaler && scalerRequired(zoom)) {
-        if (!target && (mScalerAvailable <= 0)) {
+        if (!reservePlanes && (mScalerAvailable <= 0)) {
             return std::pair<int, std::shared_ptr<LayerSet>>(eNoAvailableScaler, nullptr);
         }
-        need = target ? 0 : 1;
+        need = reservePlanes ? 0 : 1;
     }
 
-    if (mHungarianAlgo.tryAddLayer(&newplane->mNode, target)) {
-        mScalerAvailable -= need;
-        newplane->insert(layer, zoom);
-        return std::pair<int, std::shared_ptr<LayerSet>>(0, newplane);
+    std::shared_ptr<LayerSet> newplane = std::make_shared<LayerSet>(layer->featureMask());
+    updateHardwareLimits(newplane->mNode.request, layer, scalerRequired(zoom));
+    DLOGD_IF(kTagStrategy, "layer zoom.x=%f zoom.y=%f", zoom.x, zoom.y);
+    DLOGD_IF(kTagStrategy, "plane line buffer request maxRgbWidth=%d maxYuvWidth=%d, compressedBufferStride=%d",
+            newplane->mNode.request.limit.maxRgbWidth, newplane->mNode.request.limit.maxYuvWidth, newplane->mNode.request.limit.compressedBufferStride);
+
+    if (!isReserveSplitPlanes(reservePlanes)) {
+        if (mHungarianAlgo.tryAddLayer(&newplane->mNode, target)) {
+            mScalerAvailable -= need;
+            newplane->insert(layer, zoom);
+            newplane->setPlaneLimits(constraint);
+            return std::pair<int, std::shared_ptr<LayerSet>>(0, newplane);
+        }
+    }
+
+    // can split layer into two planes ?
+    // 1. we will not split layer in shared scaler mode
+    // 2. we will not split layer when layer without scale required
+    if (!constraint.SharedScaler && layerSplit(constraint, layer, newplane.get())) {
+        DLOGD_IF(kTagStrategy, "split plane[L] line buffer request maxRgbWidth=%d maxYuvWidth=%d",
+                newplane->mNode.request.limit.maxRgbWidth,
+                newplane->mNode.request.limit.maxYuvWidth);
+        DLOGD_IF(kTagStrategy, "split plane[R] line buffer request maxRgbWidth=%d maxYuvWidth=%d",
+                newplane->mExtraLayerSet->mNode.request.limit.maxRgbWidth,
+                newplane->mExtraLayerSet->mNode.request.limit.maxYuvWidth);
+        if (mHungarianAlgo.tryAddSplitLayer(
+                    &newplane->mNode, &newplane->mExtraLayerSet->mNode, reservePlanes)) {
+            newplane->insert(layer, zoom);
+            newplane->setPlaneLimits(constraint);
+            return std::pair<int, std::shared_ptr<LayerSet>>(0, newplane);
+        }
     }
 
     auto err = mHungarianAlgo.freePlaneSnapshotCount() ? eNoSuitablePlane : eNoFreeChannel;
@@ -656,7 +822,13 @@ void StrategyHardwareFirst::acceptAssignResult(CompositionContext* context, Plan
                                                             : HWC2::Composition::Device);
                         });
                 out->PlaneDatas.push_back(s);
-                out->PresentVideo |= (s->mLayerFeature & ePlaneFeatureVideo) != 0;
+                if (s->mSplitEnabled) {
+                    // add extra PlaneData in PlanningResult for split layer mode
+                    s->mExtraLayerSet->insert(s->InputLayers[0], s->mScale);
+                    s->mExtraLayerSet->Id = *s->mExtraLayerSet->mNode.assign;
+                    out->PlaneDatas.push_back(s->mExtraLayerSet);
+                }
+                out->PresentVideo |= (s->mLayerFeature.mask & ePlaneFeatureVideo) != 0;
             });
 
     // mark client composition layer
@@ -669,8 +841,8 @@ void StrategyHardwareFirst::acceptAssignResult(CompositionContext* context, Plan
     std::for_each(mCompositionRecord.begin(), mCompositionRecord.end(),
             [&](const std::unique_ptr<Record>& r) {
                 const LayerSet* n = r->node ? r->node : LayerSet::sEmptyLayerSet;
-                trackRecordInternal(n->Id, n->mScale.x, n->mScale.y, r->layer, r->composition,
-                        r->code, mLayerTrack.get());
+                trackRecordInternal(n->Id, n->mScale.x, n->mScale.y, n->SplitMode, r->layer,
+                        r->composition, r->code, mLayerTrack.get());
             });
     mCompositionRecord.clear();
 
@@ -689,6 +861,9 @@ int StrategyHardwareFirst::perform(
     mNeedClientTarget = false;
     mReservedPlanes.clear();
     mNeedlessPlanes.clear();
+
+    // Try up to 100 times, if it fails, skip this frame
+    int timeout = 100;
 
     while (true) {
         initAssignment(constraint, context);
@@ -713,6 +888,10 @@ int StrategyHardwareFirst::perform(
             // Wow, Assign finish!
             break;
         } else if (error == ASSIGN_FAILED_NO_CLIENT_TARGET_CHANNEL) {
+            if (timeout-- == 0) {
+                DLOGE("Layers assign failed with endless loop, why ???");
+                break;
+            }
             // If the mNeedClientTarget is already true, it means we have in dead loop!
             // So, we just let it crash!
             assert(mNeedClientTarget == false);
@@ -731,7 +910,7 @@ int StrategyHardwareFirst::perform(
     acceptAssignResult(context, out);
     DLOGD_IF(kTagStrategy, "Assign finish <<<<");
 
-    return 0;
+    return timeout == 0 ? -ETIMEDOUT : 0;
 }
 
 void StrategyHardwareFirst::release()
@@ -753,6 +932,10 @@ void StrategyHardwareFirst::trackRecord(const LayerSet* node, const std::shared_
     record->composition = composition;
     record->code = code;
     mCompositionRecord.push_back(std::move(record));
+
+    // record the split plane
+    if (node && node->mExtraLayerSet)
+        trackRecord(node->mExtraLayerSet.get(), layer, composition, code);
 }
 
 std::unique_ptr<StrategyBase> createHardwareFirstStrategy()

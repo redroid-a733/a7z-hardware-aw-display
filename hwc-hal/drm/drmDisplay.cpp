@@ -272,6 +272,11 @@ void DrmDisplay::commitInternal(CompositionContext* ctx)
 {
     std::lock_guard<std::mutex> lock(mMutex);
 
+    if (mPreparedState == nullptr) {
+        DLOGE("not validateDisplay before commit!");
+        return;
+    }
+
     if (mCommitedState && mCommitedState->outFence.get() >= 0) {
         DTRACE_SCOPED("wait-previous-commited");
         sync_wait(mCommitedState->outFence.get(), DEFAULT_FENCE_TIMEOUT);
@@ -805,14 +810,12 @@ void DrmDisplay::dump(std::string &out)
     mCompositor->dump(compositorInfo);
 
     // DrmPipeline info
-    out += StringPrintf("\tDRM Pipeline information:\n");
-    out += mDisplayPipeline->toString();
-
+    out += StringPrintf("\tDRM Pipeline: ID=%d\n", mDisplayPipeline->getId());
     out += StringPrintf("\tDevice name : %s\n", mDeviceName.c_str());
     out += StringPrintf("\tPower mode  : %s\n", HWC2::to_string(mPowerMode).c_str());
     out += StringPrintf("\tVsync state : %s\n", mVsyncEnabled.load() ? "Enable" : "Disable");
     out += StringPrintf("\tOutput state: %dx%d %d Hz\n", mCurrentState.xres, mCurrentState.yres,
-                        mCurrentState.refreshRate);
+            mCurrentState.refreshRate);
 
     out += StringPrintf("\tSupported configs:\n");
     for (const auto& config : mSupportedConfigs)

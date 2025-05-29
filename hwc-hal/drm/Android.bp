@@ -98,6 +98,7 @@ cc_library_static {
         "sunxi-drmhwc-strategy-static",
         "libhwc_dramdfs_static",
         "layer_trace_proto",
+        "libpower_aidl_client_ndk",
     ],
 
     local_include_dirs:  ["include"],

@@ -237,11 +237,11 @@ static int pqdata_from_file(const char* fname)
     return entry_count;
 }
 
-int pqdata_load(struct pqdata **out)
+int pqdata_load(const char *file_name, struct pqdata **out)
 {
     /* load pqdata from file on the first time */
     if (list_empty(&pqdata_entry_list_)) {
-        pqdata_from_file(PQDATA_FILE_NAME);
+        pqdata_from_file(file_name);
     }
 
     int count = pqdata_entry_list_size();

@@ -23,7 +23,7 @@
 
 namespace sunxi {
 
-static inline void trackRecordInternal(PlaneIdx plane, float xscale, float yscale,
+static inline void trackRecordInternal(PlaneIdx plane, float xscale, float yscale, uint32_t split,
         const std::shared_ptr<Layer>& layer, HWC2::Composition composition, FallbackErrorCode code,
         FrameLayerTrack* out)
 {
@@ -37,13 +37,14 @@ static inline void trackRecordInternal(PlaneIdx plane, float xscale, float yscal
     p->set_transform(static_cast<uint32_t>(layer->transform()));
     p->set_dataspace(layer->dataspace());
     p->set_pixelformat(getLayerPixelFormat(layer));
-    p->set_compress(layer->featureMask() & COMPRESS_MASK);
+    p->set_compress(layer->featureMask().mask & COMPRESS_MASK);
     p->set_planeid(plane);
     p->set_errorcode(code);
     p->set_alpha(layer->alpha());
     p->set_xscale(xscale);
     p->set_yscale(yscale);
-    p->set_features(layer->featureMask());
+    p->set_features(layer->featureMask().mask);
+    p->set_split(split);
 
     hwc_rect_t f = layer->displayFrame();
     auto dispFrame = p->mutable_displayframe();

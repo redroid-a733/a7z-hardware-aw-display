@@ -37,6 +37,12 @@ struct EnhanceDemo {
     bool demo_vsplit;
 };
 
+enum ImageSplitMode {
+    SPLIT_NONE       = 0,
+    SPLIT_LEFT_HALF  = 1,
+    SPLIT_RIGHT_HALF = 2,
+};
+
 } // namespace sunxi
 
 #endif // SUNXI_HWC_TYPES_H__

@@ -176,6 +176,8 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
         }
         request->enableSyncMode();
 
+        setupPipelineDependency(request.get(), args.composition);
+
         setupPlane(request.get(), args.composition);
 
         if (!pipelineState) {
@@ -193,6 +195,8 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
         }
     } else {
         request->set(mCrtc->getId(), mCrtc->getOutFenceProperty(), addressToUint(&fenceFd));
+
+        setupPipelineDependency(request.get(), args.composition);
 
         setupPlane(request.get(), args.composition);
 
@@ -370,6 +374,20 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
     Rect crop(metadata[0].crop);
     uint16_t alpha = std::lround(image->layer->alpha() * UINT16_MAX);
 
+    switch (in->split) {
+        case SPLIT_LEFT_HALF:
+            displayFrame = half_left(displayFrame);
+            crop = half_left(crop);
+            break;
+        case SPLIT_RIGHT_HALF:
+            displayFrame = half_right(displayFrame);
+            crop = half_right(crop);
+            break;
+        case SPLIT_NONE:
+        default:
+            break;
+    }
+
     HWC2::BlendMode blend;
     if (isSoildLayer(image->layer))
         blend = HWC2::BlendMode::Coverage;
@@ -406,15 +424,19 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
     }
 
     if (plane->getRotationProperty().isValid()) {
-        HWC2::Transform rotation = (image->layer->featureMask() & ePlaneFeatureAFBD_ROT)
+        HWC2::Transform rotation = (image->layer->featureMask().mask & ePlaneFeatureAFBD_ROT)
                                            ? image->layer->transform()
                                            : HWC2::Transform::None;
         okay &= request->set(plane->getId(), plane->getRotationProperty(), drm_mode_rotate(rotation));
     }
 
-    if (isYuvFormat(image->layer) && buffer->hasAfbcModifier()) {
-        auto [left, top] = getAfbcImageCrop(image->layer->bufferHandle());
-        okay &= request->set(plane->getId(), plane->getCompressedImageCropProperty(), (top << 16) | left);
+    if (plane->getCompressedImageCropProperty().isValid()) {
+        if (buffer->hasAfbcModifier() && isYuvFormat(image->layer)) {
+            auto [left, top] = getAfbcImageCrop(image->layer->bufferHandle());
+            okay &= request->set(plane->getId(), plane->getCompressedImageCropProperty(), (top << 16) | left);
+        } else {
+            okay &= request->set(plane->getId(), plane->getCompressedImageCropProperty(), 0);
+        }
     }
 
     /* colorspace, range, eotf */
@@ -692,11 +714,13 @@ bool DrmPipeline::setupWriteback(DrmAtomicRequest* request, PipelineMetadata& me
         request->set(wbreq->wbcon->getId(), wbreq->wbcon->getCrtcProperty(), mCrtc->getId());
         request->set(wbreq->wbcon->getId(), *wbreq->fb_prop, *wbreq->outbuf->mDrmFramebuffer);
         request->set(wbreq->wbcon->getId(), *wbreq->fence_prop, addressToUint(&wbreq->fence));
-    } else if (mDrmClient.getWriteback()) {
+        mWbActive = true;
+    } else if (mDrmClient.getWriteback() && mWbActive) {
         auto wbreq = mDrmClient.getWriteback()->disable();
         request->set(wbreq->wbcon->getId(), wbreq->wbcon->getCrtcProperty(), 0);
         request->set(wbreq->wbcon->getId(), *wbreq->fb_prop, 0);
         request->set(wbreq->wbcon->getId(), *wbreq->fence_prop, 0);
+        mWbActive = false;
     }
     return okay;
 }
@@ -731,6 +755,52 @@ bool DrmPipeline::resetPipeline(DrmAtomicRequest* request)
     bool okay = true;
     okay &= request->set(mConnector->getId(), mConnector->getCrtcProperty(), 0);
     okay &= request->set(mCrtc->getId(), mCrtc->getModeProperty(), 0);
+    return okay;
+}
+
+bool DrmPipeline::isSecureFrameBuffer(OutputImage* image)
+{
+    private_handle_t* phandle = nullptr;
+
+    if (image->layer->transform() != HWC2::Transform::None && image->rotBuffer) {
+        // rotated layer buffer
+        phandle = (private_handle_t*)image->rotBuffer->buffer;
+    } else if (image->ppBuffer) {
+        // postprocess buffer
+        phandle = nullptr;
+    } else {
+        // layer buffer & soild layer
+        phandle = (private_handle_t*)image->layer->bufferHandle();
+    }
+
+    if (!phandle)
+        return false;
+
+    return !!(phandle->usage & GRALLOC_USAGE_PROTECTED);
+}
+
+bool DrmPipeline::setupPipelineDependency(DrmAtomicRequest* request, std::vector<LayerData>& composition)
+{
+    bool okay = true;
+    bool isSecure = false;
+
+    for (auto& layerData : composition) {
+        for (auto& img : layerData.images) {
+            if (isSecureFrameBuffer(img.get()))
+                isSecure = true;
+        }
+    }
+
+    if (mCrtc->getSmcMasterEnableProperty().isValid()) {
+        if (isSecure) {
+            okay &= request->set(mCrtc->getId(), mCrtc->getSmcMasterEnableProperty(), 1);
+            DLOGD_IF(kTagDRMKMS, "setup drm pipeline to secure");
+        } else {
+            okay &= request->set(mCrtc->getId(), mCrtc->getSmcMasterEnableProperty(), 0);
+            DLOGD_IF(kTagDRMKMS, "setup drm pipeline to not secure");
+        }
+    }
+
     return okay;
 }
 
@@ -807,20 +877,15 @@ std::string DrmPipeline::toString() const
     std::string out;
     std::lock_guard<std::mutex> lock(mConnectorLock);
 
-    out += StringPrintf("\t\t     crtc : [%4d] %s\n", mCrtc->getId(), mCrtc->toString().c_str());
-    out += StringPrintf("\t\tconnector : [%4d] %s %dx%d@%.2fHz connection : %s\n",
+    out += StringPrintf("\t     crtc : [%4d] %s\n", mCrtc->getId(), mCrtc->toString().c_str());
+    out += StringPrintf("\tconnector : [%4d] %s %dx%d@%.2fHz connection : %s\n",
                         mConnector->getId(), drmConnectorName(mConnector->mType),
                         mConnector->width(), mConnector->height(), mConnector->getRefreshRate(),
                         drmConnectionName(mConnector->mStatus));
-    out += StringPrintf("\t\t            encoder %s\n", mConnector->encoderInfoString().c_str());
-    out += StringPrintf("\t\t   planes :\n");
-    int index = 0;
+    out += StringPrintf("\t                   Encoder %s\n", mConnector->encoderInfoString().c_str());
+    out += StringPrintf("\t   planes :\n");
     std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
-            [&](const std::unique_ptr<DrmPlane>& plane) {
-                DrmPlane::FeatureInfo feature = plane->feature();
-                out += StringPrintf("\t\t    [%2d] ID %4d  mask 0x%08x\n", index++, feature.planeId,
-                        feature.mask);
-            });
+            [&](const std::unique_ptr<DrmPlane>& plane) { out += plane->toString(); });
 
     return out;
 }

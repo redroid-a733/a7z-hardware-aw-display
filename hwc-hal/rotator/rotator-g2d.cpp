@@ -73,7 +73,7 @@ bool RotatorG2D::capableHook(const std::shared_ptr<Layer>& layer) const
     if (isAfbcBuffer(layer->bufferHandle()))
         return false;
 
-    if (layer->featureMask() & ePlaneFeatureAFBD || layer->featureMask() & ePlaneFeatureTFBD) {
+    if (isCompressedFeatures(layer->featureMask().mask)) {
         DLOGE_IF(kTagRotate, "compress buffer can not handle by hardware rotator");
         return false;
     }
@@ -226,6 +226,10 @@ void RotatorG2D::setupBlitInfo(const std::shared_ptr<Layer>& layer,
     const private_handle_t* handle = from(layer->bufferHandle());
     blitInfo->src_image_h.format = (g2d_fmt_enh)halPixelFormat2DeviceFormat(handle->format);
     blitInfo->flag_h = (g2d_blt_flags_h)halTransform2DeviceFlag(layer->transform());
+    if (outbuf->maskFlag & OUTPUT_BUF_PROTECT)
+        blitInfo->flag_h = static_cast<g2d_blt_flags_h>(
+                static_cast<int>(blitInfo->flag_h) |
+                static_cast<int>(G2D_BUF_PROTECT));
 
     int bpp = 4;
     switch(handle->format) {

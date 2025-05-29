@@ -175,9 +175,9 @@ const struct BandwidthLimit BandwidthConfigs[CONFIG_MAX_BANDWIDTH_LEVE] = {
 
 const struct DEHardwareInfo HardwareConfigs[CONFIG_MAX_DISPLAY_ENGINE] = {
     /* DE0: 1 video channel, 3 ui channel, not any other feature*/
-    {1, 3, 1, 1, eHybridChannelWithAlpha | eAfbcBufferSupported | eHdrSupported},
+    {1, 3, 1, 1, 0, 0, eHybridChannelWithAlpha | eAfbcBufferSupported | eHdrSupported},
     /*DE1: 1 video channel, 1 ui channel, not any other feature*/
-    {1, 1, 0, 0, eHybridChannelWithAlpha},
+    {1, 1, 0, 0, 0, 0, eHybridChannelWithAlpha},
 };
 
 #endif

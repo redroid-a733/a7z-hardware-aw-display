@@ -33,14 +33,9 @@
 #include "sockets/protocol.h"
 #include "pqdata/config.h"
 #include "lcd_param_update.h"
+#include "sunxi_drm.h"
 
-static int get_dispdev_fd(void) {
-    static int devfd = -1;
-    if (devfd < 0) {
-        devfd = open("/dev/disp", O_RDWR);
-    }
-    return devfd;
-}
+int pq_ioctl(int request, unsigned long arg);
 
 int set_lcd_timing(const char* data, int size)
 {
@@ -64,7 +59,7 @@ int set_lcd_timing(const char* data, int size)
     arg[1] = (unsigned long)lcd_timing->lcd_node;
     arg[2] = (unsigned long)lcd_timing;
     arg[3] = (unsigned long)sizeof(lcd_screen_param_t);
-    int ret = ioctl(get_dispdev_fd(), DISP_RELOAD_LCD, (unsigned long)arg);
+    int ret = pq_ioctl(DISP_RELOAD_LCD, (unsigned long)arg);
     if (ret) {
         dloge("DISP_PQ_PROC failed: %d port=%d", ret, hwdat->port);
         free(lcd_timing);
@@ -86,17 +81,17 @@ int get_lcd_timing(char* data, int size)
     }
     dloge("lcd_timing packet size=%d sizeof(para)=%zu", size, sizeof(lcd_screen_param_t));
 
-    lcd_screen_param_t* lcd_timing = malloc(sizeof(lcd_screen_param_t));
+    lcd_screen_param_t* lcd_timing = calloc(1, sizeof(lcd_screen_param_t));
 
     memcpy(lcd_timing, data, sizeof(lcd_screen_param_t));
-    dloge("lcd_timing->lcd_node=%d", lcd_timing->lcd_node);
+    dlogi("lcd_timing->lcd_node=%d", lcd_timing->lcd_node);
     lcd_timing->id = LCD_PARAM_UPDATE;
 
     arg[0] = (unsigned long)PQ_GET_REG;
     arg[1] = (unsigned long)lcd_timing->lcd_node;
     arg[2] = (unsigned long)lcd_timing;
     arg[3] = (unsigned long)sizeof(lcd_screen_param_t);
-    int ret = ioctl(get_dispdev_fd(), DISP_RELOAD_LCD, (unsigned long)arg);
+    int ret = pq_ioctl(DISP_RELOAD_LCD, (unsigned long)arg);
     if (ret) {
         dloge("DISP_PQ_PROC failed: %d port=%d", ret, hwdat->port);
         free(lcd_timing);
@@ -104,7 +99,7 @@ int get_lcd_timing(char* data, int size)
     }
 
     for (int i = 0; i < LCD_REG_COUNT; i++) {
-        dloge("disp: lcd_timing->value[%d]=%d", i, lcd_timing->value[i]);
+        dlogd("disp: lcd_timing->value[%d]=%d", i, lcd_timing->value[i]);
     }
     memcpy(data, lcd_timing, sizeof(lcd_screen_param_t));
     free(lcd_timing);

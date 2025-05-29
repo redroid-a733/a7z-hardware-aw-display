@@ -34,6 +34,7 @@ public:
             fprintf(stderr, "can't get AIDL service IDisplayConfig2\n");
         }
         mDisplayConfig = service;
+        mRetCode = 0;
     }
 
     std::vector<uint32_t> getSupportedModes(int display);
@@ -249,6 +250,39 @@ struct usropt {
     std::vector<connectorInfo> drmPriorityList;
     int printLogo;
     std::string logo;
+
+    void reset() {
+        printmodes = 0;
+        dumpinfo = 0;
+        display = 0;
+        setmode = 0;
+        newmode = 0;
+        layermode = -1;
+        replugin = 0;
+        dataspace = Dataspace::DATASPACE_MODE_OTHER;
+        maxLuminance = 0;
+
+        setpixelformat = 0;
+        pixelformat = PixelFormat::PIXEL_FORMAT_AUTO;
+
+        memset(&margin, 0, sizeof(margin));
+        memset(&priority, 0, sizeof(priority));
+
+        // colorEnhance
+        brightness = -1;
+        saturation = -1;
+        contrast = -1;
+        hue = -1;
+        temperature = -1;
+        aisr = -1;
+        whitepoint = 0;
+
+        // connector
+        printPriority = 0;
+        drmPriorityList.clear();
+        printLogo = 0;
+        logo.clear();
+    };
 };
 
 static struct usropt inputopt;
@@ -301,14 +335,7 @@ static struct option long_options[] = {
 
 static void parseOpt(int argc, char** argv)
 {
-    memset(&inputopt, 0, sizeof(inputopt));
-    inputopt.layermode = -1;
-    inputopt.dataspace = Dataspace::DATASPACE_MODE_OTHER;
-    inputopt.brightness = inputopt.saturation = inputopt.contrast = inputopt.hue = -1;
-    inputopt.temperature = -1;
-    inputopt.aisr = -1;
-    inputopt.whitepoint = 0;
-
+    inputopt.reset();
     int c;
     int option_index = 0;
 

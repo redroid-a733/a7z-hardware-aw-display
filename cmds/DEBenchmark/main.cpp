@@ -18,6 +18,7 @@
 
 #include <cstdio>
 #include <functional>
+#include <thread>
 #include "SkRender.h"
 #include "TestSurface.h"
 
@@ -174,17 +175,11 @@ int main(int argc, char** argv)
         renderSurface(render, FlingerSurfaces[i], config);
     }
 
-    std::mutex mutex;
-    std::condition_variable condition;
-    std::unique_lock<std::mutex> lock(mutex);
-
     nsecs_t startTime = systemTime(SYSTEM_TIME_MONOTONIC);
-    const auto timeout = std::chrono::milliseconds(100);
 
     while (true) {
-        if (condition.wait_for(lock, timeout) != std::cv_status::timeout) {
-            continue;
-        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
         int64_t runtime = nanoseconds_to_milliseconds(
                 systemTime(SYSTEM_TIME_MONOTONIC) - startTime);
 

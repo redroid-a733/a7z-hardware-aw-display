@@ -36,7 +36,7 @@ static int is_verbose_mode(int argc, char** argv);
 static void socket_server_init();
 static void socket_server_destroy();
 
-extern int pq_core_init(void);
+extern int pq_core_init(const char *file_name);
 extern int process_pq_request(pq_request_t* req);
 
 /*
@@ -47,6 +47,9 @@ struct cmdqueue* cmdqueue_;
 
 int main(int argc, char** argv)
 {
+    int i = 1;
+    int is_init = 0;
+    const char *pqdata_file_name;
     debug_verbose_mode(is_verbose_mode(argc, argv));
     dlogd("start main debug_is_verbose_mode=%d", debug_is_verbose_mode());
 
@@ -54,10 +57,24 @@ int main(int argc, char** argv)
      * init hardware relate info,
      * and try to recovery pq config from storage file.
      */
-    pq_core_init();
+    pqdata_file_name = PQDATA_FILE_NAME;
+    while (i < argc) {
+        if (!strcmp(argv[i], "--init")) {
+            is_init = 1;
+        }
+        if (!strcmp(argv[i], "--cfgfile")) {
+            if (argc > i + 1) {
+                i += 1;
+                pqdata_file_name = argv[i];
+            }
+        }
+        i++;
+    }
 
-    if (argc > 1 && !strcmp(argv[1], "--init"))
+    pq_core_init(pqdata_file_name);
+    if (is_init) {
         return 0;
+    }
 
     cmdqueue_ = cmdqueue_create();
 

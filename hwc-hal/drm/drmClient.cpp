@@ -652,11 +652,9 @@ using android::base::StringPrintf;
 
 void DrmClient::dump(std::string& out)
 {
-    int index = 0;
-
     out += StringPrintf("\nPipeline(s):\n");
     for (const auto& it : mPipelines) {
-        out += StringPrintf("\t[%d] -----------------------------------\n", index++);
+        out += StringPrintf("\t[%d] >\n", it.second->getId());
         out += it.second->toString();
     }
 }

@@ -18,7 +18,6 @@
 
 #include <sstream>
 #include <string>
-
 #include "drmConnector.h"
 #include "Debug.h"
 #include "drmClient.h"
@@ -37,7 +36,6 @@ std::unique_ptr<DrmConnector> DrmConnector::create(
         ::android::base::borrowed_fd drmFd, uint32_t connectorId)
 {
     std::unique_ptr<DrmConnector> connector(new DrmConnector(drmFd, connectorId));
-
     DrmPropertyMap propMap = {
         {"CRTC_ID", &connector->mCrtc},
         {"EDID", &connector->mEdidProp},
@@ -48,6 +46,7 @@ std::unique_ptr<DrmConnector> DrmConnector::create(
         {"hw_id", &connector->mHWIdProp},
         {"priority", &connector->mPriorityProp},
         {"best_crtc", &connector->mBestCrtcProp},
+        {"node_path", &connector->mNodePathProp},
     };
 
     DLOGD_IF(kTagDRMKMS, "Loading properties for connector: %" PRIu32, connectorId);
@@ -360,6 +359,24 @@ int DrmConnector::bestCrtc() const
             return mBestCrtcProp.getValue();
     }
     return mBestCrtc;
+}
+
+int DrmConnector::node_path(std::string* str) const
+{
+	drmModePropertyBlobPtr blob;
+	if(mNodePathProp.getValue() != -1){
+		blob = drmModeGetPropertyBlob(drmFd.get(), mNodePathProp.getValue());
+		if (!blob) {
+			DLOGE("drmModeGetPropertyBlob failed!");
+		} else {
+			memset((void *)this->mDtsNodePath, 0, sizeof(this->mDtsNodePath));
+			memcpy((void *)this->mDtsNodePath, blob->data, blob->length);
+			drmModeFreePropertyBlob(blob);
+			str->assign(this->mDtsNodePath);
+			return 0;
+		}
+	}
+	return -1;
 }
 
 } // namespace sunxi

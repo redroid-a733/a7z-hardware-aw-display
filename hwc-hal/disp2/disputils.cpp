@@ -4,6 +4,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <string.h>
 
 #include "Debug.h"
 #include "disputils.h"
@@ -247,6 +248,47 @@ int getDeFeature(std::shared_ptr<struct disp_hw_info>& feature)
     feature.reset(info);
     args[0] = (unsigned long)info;
     return ioctl(dispdev::fd(), DISP_GET_HW_INFO, args);
+}
+
+std::vector<struct disp_channel_linebuf_feature> getChannelLineBufferInfo(
+        const struct disp_hw_info* hwinfo, int hwindex)
+{
+    if (hwindex >= hwinfo->disp_num) {
+        DLOGE("invalid display hwindex %d, total display number = %d", hwindex, hwinfo->disp_num);
+        return {};
+    }
+    unsigned long args[4] = {0};
+    int size = ioctl(dispdev::fd(), DISP_GET_HW_INFO_NEXT, args);
+    if (size <= 0) {
+        DLOGE("DISP_GET_HW_INFO_NEXT fail");
+        return {};
+    }
+    struct disp_hw_info_next* lbinfo = (struct disp_hw_info_next*)calloc(1, size);
+    args[0] = (unsigned long)lbinfo;
+    if (ioctl(dispdev::fd(), DISP_GET_HW_INFO_NEXT, args) != 0) {
+        DLOGE("DISP_GET_HW_INFO_NEXT fail");
+        free(lbinfo);
+        return {};
+    }
+
+    int offset = 0;
+    for (int i = 0; i < hwindex; i++) offset += hwinfo->disp[i].chn_num;
+
+    if (lbinfo->chn_num <= 0 || (offset + hwinfo->disp[hwindex].chn_num) > lbinfo->chn_num) {
+        DLOGE("invalid channel number !!!");
+        free(lbinfo);
+        return {};
+    }
+
+    std::vector<struct disp_channel_linebuf_feature> out;
+    out.resize(hwinfo->disp[hwindex].chn_num);
+
+    for (int i = 0; i < hwinfo->disp[hwindex].chn_num; i++) {
+        memcpy(&out[i], &lbinfo->lbuf[offset + i], sizeof(struct disp_channel_linebuf_feature));
+    }
+
+    free(lbinfo);
+    return out;
 }
 
 int getDisplayOutputType(int disp)

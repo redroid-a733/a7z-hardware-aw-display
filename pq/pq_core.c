@@ -59,7 +59,7 @@ int process_pq_request(pq_request_t* req)
 
 static struct pqal* pqal_;
 
-static struct pq_package* create_reply_packet(int cmd, int ret)
+static struct pq_package* create_reply_packet(int module_id, int cmd, int ret)
 {
     static struct pq_package* packet = NULL;
     if (!packet) {
@@ -70,7 +70,7 @@ static struct pq_package* create_reply_packet(int cmd, int ret)
     }
     packet->cmd = cmd;
     struct pq_package_reply* reply = (struct pq_package_reply*)((char*)packet + sizeof(struct pq_package));
-    reply->id = 0;
+    reply->id = module_id;
     reply->ret = ret;
     return packet;
 }
@@ -79,6 +79,7 @@ static int pq_core(pq_request_t* request)
 {
     struct pq_package* packet = request->packet;
     struct payload_head* head = (struct payload_head*)packet->data;
+    struct pq_package* reply;
 
     dlogd("start process pq: cmd=%d, id=%d", packet->cmd, head->id);
     switch (head->id) {
@@ -90,12 +91,37 @@ static int pq_core(pq_request_t* request)
                 hwinfo->ic_code = id;
                 hwinfo->de_version = version;
                 hwinfo->gamma_bitwidth = gamma_bitwidth;
+                // Due to changes in the DLC protocol, the version field is added to distinguish
+                // between the old and new SDKS
+                // If the debugging tool reads this field, the new protocol is used for processing
+                if ((packet->size - sizeof(struct pq_package)) >= sizeof(struct platform_version_packet))
+                    hwinfo->protocol_version = 0x11;
                 request->base.ack_callback((const char*)packet, packet->size);
             } else {
                 struct platform_version_packet* hwinfo = (struct platform_version_packet*)packet->data;
                 int port = hwinfo->de_port;
                 pqal_->de_index_switch(port);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
+                request->base.ack_callback((const char*)reply, reply->size);
+            }
+        } break;
+        case LOWLEVEL_INFO: {
+            if (packet->cmd == CMD_GET) {
+                struct lowlevel_info* drvinfo = (struct lowlevel_info*)packet->data;
+                int disp_subsys, lcd_intf;
+                pqal_->get_lowlevel_info(&disp_subsys, &lcd_intf);
+
+                drvinfo->disp_subsys = disp_subsys;
+                drvinfo->lcd_intf    = lcd_intf;
+                drvinfo->reserve0    = 0;
+                drvinfo->reserve1    = 0;
+                request->base.ack_callback((const char*)packet, packet->size);
+            } else {
+                //struct lowlevel_info* drvinfo = (struct lowlevel_info*)packet->data;
+                //int reserve0 = drvinfo->reserve0;
+                //int reserve1 = drvinfo->reserve1;
+                /* TODO */
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
         } break;
@@ -107,7 +133,7 @@ static int pq_core(pq_request_t* request)
             } else {
                 const struct register_packet* rdat = (const struct register_packet*)packet->data;
                 pqal_->set_registers(&rdat->reg, 1);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -119,7 +145,7 @@ static int pq_core(pq_request_t* request)
             } else {
                 const struct register_set_packet* rdat = (const struct register_set_packet*)packet->data;
                 pqal_->set_registers(&rdat->reg[0], rdat->count);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -133,7 +159,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 pqal_->set_gamma_lut(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -147,7 +173,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 pqal_->set_peak(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -161,7 +187,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 pqal_->set_lti(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -175,7 +201,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 pqal_->set_color_enhance(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -190,7 +216,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 pqal_->set_color_matrix(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -224,7 +250,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 pqal_->set_fcm(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
 
                 /*
@@ -248,7 +274,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process FCE_BE_CTRL write");
                 pqal_->set_fce_be(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
@@ -283,7 +309,7 @@ static int pq_core(pq_request_t* request)
                 const char* data = packet->data;
                 int size = packet->size - sizeof(struct pq_package);
                 //pqal_->set_fcm(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
 
                 /*
@@ -307,7 +333,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process CDC_CTRL write");
                 pqal_->set_cdc(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -327,7 +353,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process DCI_CTRL write");
                 pqal_->set_dci(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -347,7 +373,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process DLC_CTRL write");
                 pqal_->set_dlc(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -368,7 +394,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process DEBAND_CTRL write");
                 pqal_->set_deband(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -388,7 +414,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process DE35X_SHARP_CTRL write");
                 pqal_->set_peak(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -408,7 +434,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process SNR_CTRL write");
                 pqal_->set_snr(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -428,7 +454,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process GTM_CTRL write");
                 pqal_->set_gtm(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -448,7 +474,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process TNR_CTRL write");
                 pqal_->set_tnr(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -468,7 +494,7 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process ASU_CTRL write");
                 pqal_->set_asu(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
@@ -488,11 +514,28 @@ static int pq_core(pq_request_t* request)
                 int size = packet->size - sizeof(struct pq_package);
                 dlogd("start process lcd param write");
                 pqal_->set_lcd_param(data, size);
-                struct pq_package* reply = create_reply_packet(CMD_SET, 0);
+                reply = create_reply_packet(head->id, CMD_SET, 0);
                 request->base.ack_callback((const char*)reply, reply->size);
                 const struct hardware_data* hwdata = pq_hardware_data();
                 int index = pqal_->get_packet_store_index(head->id, data, size);
                 pqdata_save(hwdata->port, head->id, index, data, size);
+            }
+            break;
+        default:
+            if (packet->cmd == CMD_GET) {
+                char* data = packet->data;
+                int size = packet->size - sizeof(struct pq_package);
+                dlogw("unsupport id");
+                pqal_->get_unknown(data, size);
+                reply = create_reply_packet(head->id, CMD_GET, 0xFF);
+                request->base.ack_callback((const char*)reply, reply->size);
+            } else {
+                const char* data = packet->data;
+                int size = packet->size - sizeof(struct pq_package);
+                dlogw("unsupport id");
+                pqal_->set_unknown(data, size);
+                reply = create_reply_packet(head->id, CMD_SET, 0xFF);
+                request->base.ack_callback((const char*)reply, reply->size);
             }
             break;
     }
@@ -509,7 +552,7 @@ static int pq_core(pq_request_t* request)
     return 0;
 }
 
-static void pq_config_recovery(void)
+static void pq_config_recovery(const char *file_name)
 {
     if (pqdata_init() != 0) {
         dloge("pqdata init failed, skip pq recovery!");
@@ -517,7 +560,7 @@ static void pq_config_recovery(void)
     }
 
     struct pqdata* cfgdata = 0;
-    int count = pqdata_load(&cfgdata);
+    int count = pqdata_load(file_name, &cfgdata);
 
     while (count-- > 0) {
         struct pqdata* p = cfgdata++;
@@ -556,14 +599,14 @@ static void pq_config_recovery(void)
         pqdata_free(cfgdata);
 }
 
-int pq_core_init(void)
+int pq_core_init(const char *file_name)
 {
     pqal_ = pq_hardware_init();
     if (pqal_ == NULL) {
         dloge("pq_core_init error!");
         return -1;
     }
-    pq_config_recovery();
+    pq_config_recovery(file_name);
     return 0;
 }
 

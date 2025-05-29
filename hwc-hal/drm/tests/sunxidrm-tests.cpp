@@ -72,8 +72,8 @@ public:
         // Guess a primay plane for testing
         uint32_t mask = 0;
         for (auto& feature : info.planeFeatures) {
-            if (feature.mask > mask) {
-                mask = feature.mask;
+            if (feature.mask.mask > mask) {
+                mask = feature.mask.mask;
                 mPrimaryPlaneId = feature.planeId;
             }
         }
@@ -189,7 +189,6 @@ TEST_F(SunxiDRMTest, vsyncTimestamp)
     int result = mPipeline->commit(arg);
     EXPECT_EQ(result, 0);
 
-    const DrmPipeline::Info& pipeline = pipelines[0];
     VsyncReceiver receiver;
     std::shared_ptr<drmVsyncThread> vsync = drmVsyncThread::get(*mMaster);
 
@@ -1138,7 +1137,7 @@ TEST_F(SunxiDRMTest, presentAFBCVideoFile)
     DrmPipeline::Info info = mPipeline->getPipelineInfo();
     auto iter = std::find_if(info.planeFeatures.begin(), info.planeFeatures.end(),
             [&](const DrmPlane::FeatureInfo& f) {
-                return (f.mask & (ePlaneFeatureVideo | ePlaneFeatureAFBD)) ==
+                return (f.mask.mask & (ePlaneFeatureVideo | ePlaneFeatureAFBD)) ==
                        (ePlaneFeatureVideo | ePlaneFeatureAFBD);
             });
     if (iter == info.planeFeatures.end())

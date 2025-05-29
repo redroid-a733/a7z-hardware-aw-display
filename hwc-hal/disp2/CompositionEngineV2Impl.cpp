@@ -84,25 +84,53 @@ int CompositionEngineV2Impl::setup()
     mFrequency = ::getDeFrequency();
 
     mAttribute.maxBandwidth = calculateBandwidthLimitation();
+
+    mHardwarePlanes.clear();
+
     std::shared_ptr<struct disp_hw_info> feature;
     error = getDeFeature(feature);
-    struct disp_hw_info *info = feature.get();
+    struct disp_hw_info* info = feature.get();
     if (error == 0 && feature.get() != nullptr) {
+        std::vector<struct disp_channel_linebuf_feature> linebufferInfos =
+                getChannelLineBufferInfo(feature.get(), mHardwareIndex);
         for (int i = 0; i < info->disp[mHardwareIndex].chn_num; i++) {
             struct disp_channel_hw_info *chn = &info->disp[mHardwareIndex].chn[i];
+            PlaneInfo hardwareInfo{static_cast<PlaneIdx>(i), 0};
+            hardwareInfo.features.mask |= ePlaneFeatureAlpha;
+            if (i < linebufferInfos.size()) {
+                hardwareInfo.features.limit.maxRgbWidth = linebufferInfos[i].scaler_lbuffer_rgb;
+                hardwareInfo.features.limit.maxYuvWidth = linebufferInfos[i].scaler_lbuffer_yuv;
+                hardwareInfo.features.limit.compressedBufferStride =
+                        linebufferInfos[i].scaler_lbuffer_rgb;
+            } else {
+                hardwareInfo.features.limit.maxRgbWidth = 2048;
+                hardwareInfo.features.limit.maxYuvWidth = 2048;
+                hardwareInfo.features.limit.compressedBufferStride = 2048;
+            }
+
             if (chn->type) {
+                hardwareInfo.features.mask |= ePlaneFeatureVideo;
                 mAttribute.maxHybridChannelCount++;
                 if (chn->cdc)
                     mAttribute.maxHdrHybridCount++;
-                if (chn->fbd)
+                if (chn->fbd) {
                     mAttribute.maxAFBDHybridCount++;
+                    hardwareInfo.features.mask |= ePlaneFeatureAFBD;
+                }
             } else {
                 mAttribute.maxRGBChannelCount++;
                 if (chn->cdc)
                     mAttribute.maxHdrRGBCount++;
-                if (chn->fbd)
+                if (chn->fbd) {
                     mAttribute.maxAFBDRGBCount++;
+                    hardwareInfo.features.mask |= ePlaneFeatureAFBD;
+                }
             }
+            mHardwarePlanes.push_back(hardwareInfo);
+            DLOGE("Plane %d: maxRgbWidth=%d maxYuvWidth=%d, mask=0x%" PRIx64, i,
+                  hardwareInfo.features.limit.maxRgbWidth,
+                  hardwareInfo.features.limit.maxYuvWidth,
+                  hardwareInfo.features.mask);
         }
 
         mAttribute.featureMask = eHybridChannelWithAlpha;
@@ -264,16 +292,31 @@ int CompositionEngineV2Impl::capable(
         std::swap(sourceCrop.left,  sourceCrop.top);
         std::swap(sourceCrop.right, sourceCrop.bottom);
     }
-    if (!hardwareScalerCheck(getDeFrequency(), transform,
+
+    Rect source(sourceCrop);
+    Rect window(layer->displayFrame()); // logical window size
+    bool fullScreen =
+        source.width() == window.width() &&
+        source.width() == transform.getFramebufferSize().width() &&
+        source.height() == window.height() &&
+        source.height() == transform.getFramebufferSize().height();
+
+    if (!fullScreen && !hardwareScalerCheck(getDeFrequency(), transform,
                 isYuvFormat(layer), sourceCrop, layer->displayFrame())) {
         return eScaleError;
     }
 
     if (isAfbcBuffer(layer->bufferHandle())) {
         if (mAfbcBufferSupported) {
-            bool supported = afbcBufferScaleCheck(mFrequency,
-                    transform, layer->sourceCrop(), layer->displayFrame());
-            if (!supported) {
+            Rect dst = transform.transform(Rect(layer->displayFrame()));
+            bool scaled = source.width() != dst.width() ||
+                          source.height() != dst.height();
+            bool supported = scaled
+                                 ? afbcBufferScaleCheck(mFrequency, transform,
+                                                        layer->sourceCrop(),
+                                                        layer->displayFrame())
+                                 : true;
+            if (!fullScreen && !supported) {
                 return eScaleError;
             }
             if (getLayerPixelFormat(layer) == HAL_PIXEL_FORMAT_RGB_565) {

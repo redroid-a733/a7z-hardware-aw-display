@@ -67,6 +67,18 @@ public:
     }
 };
 
+static inline Rect half_left(const Rect& rhs)
+{
+    int r = (rhs.right - rhs.left) / 2 + rhs.left;
+    return Rect{rhs.left, rhs.top, r, rhs.bottom};
+}
+
+static inline Rect half_right(const Rect& rhs)
+{
+    Rect lh = half_left(rhs);
+    return Rect{lh.right, lh.top, rhs.right, rhs.bottom};
+}
+
 typedef hwc_frect FloatRect;
 
 #endif

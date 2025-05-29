@@ -21,6 +21,8 @@ CONFIG_AW_DISPLAY_HWC_AIDL_V3 ?= false
 CONFIG_AW_DISPLAY_SKIA_MILESTONE_120 ?= false
 CONFIG_AW_DISPLAY_VRR ?= false
 CONFIG_AW_DISPLAY_PARAM ?= false
+# flags to enable 4k-ui(split layer) feature in disp2 backend
+CONFIG_AW_DISPLAY_SPLIT_LAYER ?= false
 
 ifeq ($(shell expr $(PLATFORM_SDK_VERSION) ">=" 35), 1)
 CONFIG_AW_DISPLAY_SKIA_MILESTONE_120=true
@@ -37,8 +39,10 @@ SOONG_CONFIG_aw_display := \
 	hwc_use_drmkms \
 	hwc_enable_hdr \
 	hwc_enable_dramdfs_service \
+	hwc_enable_power_client \
 	hwc_enable_vrr \
 	hwc_enable_displayparam \
+	hwc_enable_split_layer \
 	hwc_aidl_v3 \
 	libskia_v120 \
 	displayconfig_aidl
@@ -46,11 +50,13 @@ SOONG_CONFIG_aw_display := \
 SOONG_CONFIG_aw_display_hwc_use_drmkms := $(SUNXI_DRM_HWC_ENABLED)
 SOONG_CONFIG_aw_display_hwc_enable_hdr := $(CONFIG_AW_DISPLAY_HDR)
 SOONG_CONFIG_aw_display_hwc_enable_dramdfs_service := $(CONFIG_AW_DISPLAY_DRAM_DFS_SERVICE)
+SOONG_CONFIG_aw_display_hwc_enable_power_client := $(CONFIG_AW_DISPLAY_POWER_CLIENT_SERVICE)
 SOONG_CONFIG_aw_display_hwc_aidl_v3 := $(CONFIG_AW_DISPLAY_HWC_AIDL_V3)
 SOONG_CONFIG_aw_display_libskia_v120 := $(CONFIG_AW_DISPLAY_SKIA_MILESTONE_120)
 SOONG_CONFIG_aw_display_hwc_enable_vrr := $(CONFIG_AW_DISPLAY_VRR)
 SOONG_CONFIG_aw_display_displayconfig_aidl := $(SUNXI_DRM_HWC_ENABLED)
 SOONG_CONFIG_aw_display_hwc_enable_displayparam := $(CONFIG_AW_DISPLAY_PARAM)
+SOONG_CONFIG_aw_display_hwc_enable_split_layer := $(CONFIG_AW_DISPLAY_SPLIT_LAYER)
 
 PRODUCT_PACKAGES += \
 	dispconfig \

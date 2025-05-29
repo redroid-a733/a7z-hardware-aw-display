@@ -128,6 +128,10 @@ bool LayerDetector::afbcBufferScaleCheck(int defreq, const ScreenTransform& tran
     int out_w = displayFrame.width();
     int out_h = displayFrame.height();
 
+    // If the input size is the same as the output size, return directly.
+    if (src_w == out_w && src_h == out_h)
+        return true;
+
     out_w = out_w * uiScaleX * outputScaleX;
     out_h = out_h * uiScaleY * outputScaleY;
 
@@ -180,7 +184,7 @@ int LayerDetector::capable(const std::shared_ptr<Layer>& layer)
     if (!drmFormatFilter(getLayerPixelFormat(layer)))
         return eNotSupportFormat;
 
-    if (layer->featureMask() & ePlaneFeatureAFBD || layer->featureMask() & ePlaneFeatureTFBD) {
+    if (isCompressedFeatures(layer->featureMask().mask)) {
         // TODO: support acquisition DE frequency.
         bool supported = afbcBufferScaleCheck(450000000,
                 mTransform, layer->sourceCrop(), layer->displayFrame());
@@ -420,7 +424,7 @@ void Compositor::planning(CompositionContext* ctx, std::vector<LayerData>& compo
         DLOGD("available drm planes(%z):", pipelineInfo.planeFeatures.size());
         std::for_each(pipelineInfo.planeFeatures.cbegin(), pipelineInfo.planeFeatures.cend(),
                 [&](const DrmPlane::FeatureInfo& info) {
-                    DLOGD(" - ID: %3d Feature Mask: 0x%08x", info.planeId, info.mask);
+                    DLOGD(" - ID: %3d Feature Mask: 0x%08x", info.planeId, info.mask.mask);
                 });
     }
 
@@ -443,6 +447,7 @@ void Compositor::planning(CompositionContext* ctx, std::vector<LayerData>& compo
                 LayerData x;
                 x.planeId = data->Id;
                 x.zorder = zpos++;
+                x.split = data->SplitMode;
                 for (auto& in : data->InputLayers) {
                     std::unique_ptr<OutputImage> image = std::make_unique<OutputImage>(in);
                     x.images.push_back(std::move(image));
@@ -470,7 +475,7 @@ void Compositor::planning(CompositionContext* ctx, std::vector<LayerData>& compo
         for (const auto& image : layerData.images) {
             if (image->layer.get() != pplayer &&
                     image->layer->transform() != HWC2::Transform::None &&
-                    !(image->layer->featureMask() & ePlaneFeatureAFBD_ROT)) {
+                    !(image->layer->featureMask().mask & ePlaneFeatureAFBD_ROT)) {
                 RotatedBuffer buf;
                 int fence = -1;
                 if (mRotator->getRotatedBuffer(image->layer, &buf.buffer, &fence) == 0) {
@@ -508,7 +513,7 @@ const Layer* Compositor::postprocess(CompositionContext* ctx, std::vector<LayerD
     // prepare rotated buffer
     for (auto& layerData : composition) {
         if (layerData.images.size() == 1 && isYuvFormat(layerData.images[0]->layer) &&
-                !isCompressedLayer(layerData.images[0]->layer)) {
+                !isCompressedLayer(layerData.images[0]->layer) && layerData.split == SPLIT_NONE) {
             const std::shared_ptr<Layer>& pplayer = layerData.images[0]->layer;
             if (mPostProcess->tryPostProcess(pplayer, ctx->Viewport) != 0)
                 continue;

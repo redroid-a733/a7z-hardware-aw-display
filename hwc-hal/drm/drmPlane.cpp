@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <android-base/stringprintf.h>
 #include <drm_fourcc.h>
 
 #include "Debug.h"
@@ -21,7 +22,15 @@
 #include "drmProp.h"
 #include "drmPlane.h"
 
+using android::base::StringPrintf;
+
 namespace sunxi {
+
+DrmPlane::DrmPlane(uint32_t id) : mId(id)
+{
+    memset(&mChannelFeature, 0, sizeof(mChannelFeature));
+    memset(&mLineBufferFeature, 0, sizeof(mLineBufferFeature));
+}
 
 std::unique_ptr<DrmPlane> DrmPlane::create(::android::base::borrowed_fd drmFd, uint32_t planeId)
 {
@@ -43,6 +52,7 @@ std::unique_ptr<DrmPlane> DrmPlane::create(::android::base::borrowed_fd drmFd, u
         {"zpos",        &plane->mZorder    },
         {"alpha",       &plane->mAlpha     },
         {"IN_FORMATS",  &plane->mInFormats },
+        {"FEATURE",     &plane->mFeatures  },
         {"pixel blend mode", &plane->mBlendMode},
         {"rotation",    &plane->mRotation  },
 
@@ -70,6 +80,41 @@ std::unique_ptr<DrmPlane> DrmPlane::create(::android::base::borrowed_fd drmFd, u
             while (drmModeFormatModifierBlobIterNext(blob, &iter)) {
                 plane->mModifiers.insert(iter.mod);
                 DLOGD_IF(kTagDRMKMS, "  supported modifier: 0x%016llx", iter.mod);
+            }
+
+            drmModeFreePropertyBlob(blob);
+        }
+
+        if (std::string("FEATURE").compare(name) == 0) {
+            drmModePropertyBlobPtr blob = drmModeGetPropertyBlob(drmFd.get(), value);
+            if (!blob) {
+                DLOGE("drmModeGetPropertyBlob %s failed!", name);
+                return;
+            }
+
+            if (blob->length >= sizeof(de_channel_feature)) {
+                memcpy(&plane->mChannelFeature, blob->data, sizeof(plane->mChannelFeature));
+                if (plane->mChannelFeature.feature_cnt >= 1)
+                    memcpy(&plane->mLineBufferFeature,
+                            ((char*)blob->data) + sizeof(plane->mChannelFeature),
+                            sizeof(plane->mLineBufferFeature));
+
+                DLOGD_IF(kTagDRMKMS,
+                        " getLayerFeature chn_hw%d supportMask: 0x%x featureCnt: %d layerCnt: %d\n",
+                        plane->mChannelFeature.hw_id, plane->mChannelFeature.support,
+                        plane->mChannelFeature.feature_cnt, plane->mChannelFeature.layer_cnt);
+                if (plane->mChannelFeature.feature_cnt >= 1)
+                    DLOGD_IF(kTagDRMKMS,
+                            "getLbufferFeature scalerLbuf(yuv rgb yuved)(%d %d %d) afbcRotate "
+                            "support: %d limitHeight: %d\n",
+                            plane->mLineBufferFeature.scaler_lbuffer_yuv,
+                            plane->mLineBufferFeature.scaler_lbuffer_rgb,
+                            plane->mLineBufferFeature.scaler_lbuffer_yuv_ed,
+                            plane->mLineBufferFeature.afbc_rotate_support,
+                            plane->mLineBufferFeature.limit_afbc_rotate_height);
+            } else {
+                DLOGE("de_channel_feature Blob version not match! maybe you should update the "
+                      "'sunxi_drm.h'");
             }
 
             drmModeFreePropertyBlob(blob);
@@ -112,21 +157,33 @@ bool DrmPlane::supportFormat(uint32_t format)
 
 void DrmPlane::initFeature()
 {
-    mFeature.planeId = mId;
-    mFeature.mask = ePlaneFeatureAlpha;
+    FeatureBits mask = ePlaneFeatureAlpha;
 
     if (supportFormat(DRM_FORMAT_NV21))
-        mFeature.mask |= ePlaneFeatureVideo;
+        mask |= ePlaneFeatureVideo;
 
     for (const auto& modifier : mModifiers) {
         if (DRM_BIT_MASK_EQ(modifier, DRM_FORMAT_MOD_ARM_AFBC(0))) {
-            mFeature.mask |= ePlaneFeatureAFBD;
+            mask |= ePlaneFeatureAFBD;
             if (mRotation.isValid())
-                mFeature.mask |= ePlaneFeatureAFBD_ROT;
+                mask |= ePlaneFeatureAFBD_ROT;
         }
         if (DRM_BIT_MASK_EQ(modifier, DRM_FORMAT_MOD_PVR_FBCDC(0))) {
-            mFeature.mask |= ePlaneFeatureTFBD;
+            mask |= ePlaneFeatureTFBD;
         }
+    }
+
+    initFeatureMask(mFeature.mask);
+    mFeature.planeId = mId;
+    mFeature.mask.mask = mask;
+
+    if (mLineBufferFeature.limit_afbc_rotate_height > 0)
+        mFeature.mask.limit.afbcRotateHeight = mLineBufferFeature.limit_afbc_rotate_height;
+    if (mLineBufferFeature.scaler_lbuffer_yuv > 0)
+        mFeature.mask.limit.maxYuvWidth = mLineBufferFeature.scaler_lbuffer_yuv;
+    if (mLineBufferFeature.scaler_lbuffer_rgb > 0) {
+        mFeature.mask.limit.maxRgbWidth = mLineBufferFeature.scaler_lbuffer_rgb;
+        mFeature.mask.limit.compressedBufferStride = mLineBufferFeature.scaler_lbuffer_rgb;
     }
 }
 
@@ -135,6 +192,21 @@ const OverlayProps* DrmPlane::getOverlayProps(int index)
     if (mOverlayProps.size() <= index)
         return nullptr;
     return &mOverlayProps[index];
+}
+
+std::string DrmPlane::toString() const
+{
+    std::string out;
+    out += StringPrintf("\t\t    [%02d] ID %4d mask 0x%016" PRIx64 " LineBuffer YUV:%4d RGB:%4d\n",
+            mChannelFeature.hw_id, mFeature.planeId, mFeature.mask.mask,
+            mLineBufferFeature.scaler_lbuffer_yuv, mLineBufferFeature.scaler_lbuffer_rgb);
+    out += StringPrintf("\t\t         MOD:");
+    for (const auto& modifier : mModifiers) {
+        out += StringPrintf(" 0x%016" PRIx64, modifier);
+    }
+    out += StringPrintf("\n");
+
+    return out;
 }
 
 } // namespace sunxi

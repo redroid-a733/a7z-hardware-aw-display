@@ -63,11 +63,16 @@ endif
 
 LOCAL_STATIC_LIBRARIES += libawhdr10p
 LOCAL_STATIC_LIBRARIES += libawhdrvivid
+LOCAL_STATIC_LIBRARIES += libhwc-planeinfo-static
 
 ifeq ($(CONFIG_AW_DISPLAY_DRAM_DFS_SERVICE), true)
 LOCAL_SHARED_LIBRARIES += \
 		com.softwinner.dramdfs-V1-ndk \
 		libbinder_ndk
+endif
+
+ifeq ($(CONFIG_AW_DISPLAY_POWER_CLIENT_SERVICE), true)
+LOCAL_SHARED_LIBRARIES += libpower_aidl_client_ndk
 endif
 
 LOCAL_SHARED_LIBRARIES += \

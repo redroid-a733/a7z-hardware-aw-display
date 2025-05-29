@@ -2,10 +2,11 @@
 #include <queue>
 #include <thread>
 
-#include <sys/resource.h>
-#include <sync/sync.h>
 #include <android-base/stringprintf.h>
+#include <cutils/properties.h>
 #include <processgroup/sched_policy.h>
+#include <sync/sync.h>
+#include <sys/resource.h>
 
 #include "Debug.h"
 #include "Compositor.h"
@@ -26,6 +27,8 @@
 #include "utils.h"
 #include "PostProcessManager.h"
 #include "ConfigManager.h"
+#include "ChannelConfig.h"
+#include "Display.h"
 
 using android::base::StringPrintf;
 
@@ -68,7 +71,11 @@ struct CommitThread::Frame {
 
 using Frame = CommitThread::Frame;
 
-class LayerDetector: public PlanConstraint::IHWLayerDetector {
+#ifdef HWC_USE_STRATEGY_NEXT
+class LayerDetector : public DisplayConstraint::IHWLayerDetector {
+#else
+class LayerDetector : public PlanConstraint::IHWLayerDetector {
+#endif
 public:
     LayerDetector(const ScreenTransform& transform,
             CompositionEngine* engine, RotatorManager* rotator)
@@ -253,14 +260,17 @@ void CommitThread::threadLoop()
 
         mPerf.addSample(kSampleTagCommitBegin);
         commitFrame(frame.get());
+        commitFinish();
 
         mPerf.addSample(kSampleTagWaitReleaseFence);
+#ifndef HWC_USE_STRATEGY_NEXT
         if (mPrevFrame != nullptr) {
             if (mPrevFrame->releaseFence.get() >= 0) {
                 DTRACE_SCOPED("wait-prev-fence");
                 sync_wait(mPrevFrame->releaseFence.get(), DEFAULT_FENCE_TIMEOUT);
             }
         }
+#endif
         mPrevFrame = std::move(frame);
 
         mPerf.addSample(kSampleTagCommitEnd);
@@ -274,6 +284,26 @@ void CommitThread::dump(std::string& out) const
     out += StringPrintf("pending frame: %zd\n", mPendingFrames.size());
     mPerf.dump(out);
 }
+
+#ifdef HWC_USE_STRATEGY_NEXT
+void CommitThread::waitForCommitFinish() {
+    std::unique_lock<std::mutex> lock(mSyncCommitLock);
+
+    std::chrono::milliseconds timeout(3000);
+    if (mSyncCommitCondition.wait_for(lock, timeout) ==
+        std::cv_status::timeout) {
+        DLOGE("Couldn't set waitForCommitFinish");
+    }
+}
+
+void CommitThread::commitFinish() {
+    std::lock_guard<std::mutex> l(mSyncCommitLock);
+    mSyncCommitCondition.notify_all();
+}
+#else
+void CommitThread::waitForCommitFinish() {}
+void CommitThread::commitFinish() {}
+#endif
 
 Compositor::Compositor()
   : mDisplayEngine(),
@@ -297,7 +327,10 @@ Compositor::Compositor()
     m3Dmode = DISPLAY_2D_ORIGINAL;
     mDataspace = IHWCPrivateService::eDataspaceSdr;
 
+#ifdef HWC_DE_PERF_ENABLED
     mDePerf = std::make_unique<DePerf>();
+#endif
+    mCompressType = property_get_int32("persist.vendor.ui_compress", 0);
 }
 
 Compositor::~Compositor() {
@@ -367,6 +400,33 @@ void Compositor::set3DMode(int mode)
         mOutput3D = false;
 }
 
+#ifdef HWC_USE_STRATEGY_NEXT
+std::unique_ptr<DisplayConstraint> Compositor::createPlanConstraint()
+{
+    if (!mLayerDetector) {
+        mLayerDetector =
+                std::make_shared<LayerDetector>(mTransform, mDisplayEngine.get(), mRotator.get());
+    }
+
+    std::unique_ptr<DisplayConstraint> c(new DisplayConstraint);
+    const CompositionEngine::Attribute& attr = mDisplayEngine->getAttribute();
+    std::vector<PlaneInfo>& planeInfos = mDisplayEngine->getHardwarePlaneInfos();
+
+    mTransform.update();
+    c->ScreenTransformMatrix = &mTransform;
+    c->Output3D              = false;
+    c->Dataspace             = 0;
+    c->Detector              = mLayerDetector;
+    c->MaxBandwidth          = attr.maxBandwidth;
+    c->MaxSlotPerChannel     = 4;
+    c->FramebufferCompress   = mCompressType ? (mCompressType == 1 ? ePlaneFeatureAFBD : ePlaneFeatureTFBD) : 0;
+    c->SharedScaler          = 0;
+
+    std::for_each(planeInfos.cbegin(), planeInfos.cend(),
+            [&](const PlaneInfo& info) { c->HardwarePlanes.emplace_back(info.id, info.features); });
+    return c;
+}
+#else
 std::unique_ptr<PlanConstraint> Compositor::createPlanConstraint()
 {
     DTRACE_FUNC();
@@ -401,7 +461,7 @@ std::unique_ptr<PlanConstraint> Compositor::createPlanConstraint()
 
     return c;
 }
-
+#endif
 
 void Compositor::tryChangeDataSpace(CompositionContext *ctx, std::unique_ptr<PlanConstraint>& constraint)
 {
@@ -615,6 +675,12 @@ void Compositor::prepare(CompositionContext *ctx)
         return;
     }
 
+#ifdef HWC_USE_STRATEGY_NEXT
+    auto constraint = createPlanConstraint();
+    mAssignment = std::make_unique<PlanningResult>();
+    mLayerPlanner.setStrategy(pickCompositionStrategy());
+    mLayerPlanner.advanceFrame(*constraint, ctx, mAssignment.get());
+#else
     std::unique_ptr<PlanConstraint> constraint = createPlanConstraint();
     if (constraint->MaxHdrHybridChannel || constraint->MaxHdrRGBChannel) {
         tryChangeDataSpace(ctx, constraint);
@@ -636,6 +702,7 @@ void Compositor::prepare(CompositionContext *ctx)
     // The PlanningOutput::Configs is sort by zorder,
     // We need to rearrange to match the hardware order.
     mDisplayEngine->rearrangeChannel(mAssignment->Configs);
+#endif
 
     const Layer* pplayer = postprocess(ctx, mAssignment->Configs);
 
@@ -731,7 +798,12 @@ void Compositor::commit(CompositionContext* ctx)
             return;
         }
 
+#ifdef HWC_USE_STRATEGY_NEXT
+        std::vector<PlaneInfo>& planeInfos = mDisplayEngine->getHardwarePlaneInfos();
+        int layerCount = planeInfos.size() * SLOT_PER_CHANNEL;
+#else
         int layerCount = mAssignment->Configs.size() * SLOT_PER_CHANNEL;
+#endif
         mCurrentFrame = CommitThread::createFrame(layerCount);
         if (mCurrentFrame == nullptr) {
             DLOGE("alloc Frame error, out of memory");
@@ -757,6 +829,7 @@ void Compositor::commit(CompositionContext* ctx)
 
         setupFrame(syncpt.count);
         mCommitThread->queueFrame(std::move(mCurrentFrame));
+        mCommitThread->waitForCommitFinish();
         mCommitVideo = false;
         for (auto& layer : ctx->InputLayers) {
             /*
@@ -786,13 +859,67 @@ void Compositor::commit(CompositionContext* ctx)
 
         // clean up
         mPreviousPresentFence = std::move(fence);
+#ifdef HWC_DE_PERF_ENABLED
         mDePerf->addSample(mAssignment.get());
+#endif
         mAssignment = nullptr;
         mLayerPlanner.postCommit();
     }
     debugFreezeCheck(ctx);
 }
 
+#ifdef HWC_USE_STRATEGY_NEXT
+int Compositor::setupFrame(unsigned int frameNumber)
+{
+    DTRACE_FUNC();
+
+    std::vector<PlaneInfo>& planeInfos = mDisplayEngine->getHardwarePlaneInfos();
+    std::vector<std::shared_ptr<ChannelConfig>> channels;
+    for (int i = 0; i < planeInfos.size(); ++i) {
+        auto config = std::make_shared<ChannelConfig>();
+        config->Index = i;
+        channels.push_back(config);
+    }
+
+    int zpos = 0;
+    std::for_each(mAssignment->PlaneDatas.cbegin(), mAssignment->PlaneDatas.cend(),
+            [&](const std::shared_ptr<PlaneData>& data) {
+                uint32_t ch = data->Id;
+                if (ch >= channels.size()) {
+                    DLOGE("invalid channel: %d", ch);
+                    return;
+                }
+                auto& cfg = channels[ch];
+                cfg->Index = ch;
+                cfg->VideoChannel = false;
+                cfg->AFBDChannel = false;
+                cfg->ScaleX = 1.0f;
+                cfg->ScaleY = 1.0f;
+                cfg->SplitMode = data->SplitMode;
+
+                int slot = 0;
+                for (auto& in : data->InputLayers) {
+                    cfg->Slots[slot].Enable = true;
+                    cfg->Slots[slot].DimLayer = isSoildLayer(in);
+                    cfg->Slots[slot].Z = zpos;
+                    cfg->Slots[slot].InputLayer = in;
+                    slot++;
+                }
+                zpos++;
+            });
+
+    for (int i = 0; i < channels.size(); i++) {
+        const std::shared_ptr<ChannelConfig>& cfg = channels[i];
+        for (int s = 0; s < SLOT_PER_CHANNEL; s++) {
+            int index = i * SLOT_PER_CHANNEL + s;
+            disp_layer_config2* hwlayer = &(mCurrentFrame->layerConfigs[index]);
+            setupLayerConfig(cfg, s, hwlayer, frameNumber);
+        }
+    }
+    mCurrentFrame->totalHWLayerBandwidth = mAssignment->TotalBandwidthConsume;
+    return 0;
+}
+#else
 int Compositor::setupFrame(unsigned int frameNumber)
 {
     DTRACE_FUNC();
@@ -808,6 +935,7 @@ int Compositor::setupFrame(unsigned int frameNumber)
     mCurrentFrame->totalHWLayerBandwidth = mAssignment->TotalHWLayerBandwidth;
     return 0;
 }
+#endif
 
 
 void Compositor::parseMetadata(buffer_handle_t handle, int layer_dataspace)
@@ -1241,6 +1369,23 @@ int Compositor::setupLayerConfig(
     }
 
 SKIP_USE_ROTATOR:
+    Rect dispFrame(layer->displayFrame());
+    dispFrame = mTransform.transform(dispFrame);
+
+    switch (cfg->SplitMode) {
+        case SPLIT_LEFT_HALF:
+            dispFrame = half_left(dispFrame);
+            crop = half_left(crop);
+            break;
+        case SPLIT_RIGHT_HALF:
+            dispFrame = half_right(dispFrame);
+            crop = half_right(crop);
+            break;
+        case SPLIT_NONE:
+        default:
+            break;
+    }
+
     info->fb.crop.x = (long long)crop.left << 32;
     info->fb.crop.y = (long long)crop.top  << 32;
     info->fb.crop.width  = (long long)(crop.right - crop.left) << 32;
@@ -1261,8 +1406,6 @@ SKIP_USE_ROTATOR:
 
     // display frame
     // TODO: apply video ratio config
-    Rect dispFrame(layer->displayFrame());
-    dispFrame = mTransform.transform(dispFrame);
     info->screen_win.x = dispFrame.left;
     info->screen_win.y = dispFrame.top;
     info->screen_win.width  = dispFrame.width();
@@ -1494,6 +1637,16 @@ void Compositor::dump(std::string& out)
 
     out += StringPrintf("\tSkipFrameEnabled: %d\n", mSkipFrameEnabled);
 
+#ifdef HWC_USE_STRATEGY_NEXT
+    out += StringPrintf("\tChannel Features:\n");
+    std::vector<PlaneInfo>& planeInfos = mDisplayEngine->getHardwarePlaneInfos();
+    for (auto& info : planeInfos) {
+        out += StringPrintf("\t  [%02d] mask 0x%016" PRIx64 " LineBuffer YUV:%4d RGB:%4d Compress stride: %4d\n",
+                info.id, info.features.mask, info.features.limit.maxYuvWidth,
+                info.features.limit.maxRgbWidth, info.features.limit.compressedBufferStride);
+    }
+#endif
+
     out += std::string("\tCommitThread: ");
     mCommitThread->dump(out);
 
@@ -1507,7 +1660,9 @@ void Compositor::dump(std::string& out)
     if (mPostProcess)
         mPostProcess->dump(out);
 
+#ifdef HWC_DE_PERF_ENABLED
     mDePerf->dump(out);
+#endif
 }
 
 } // namespace sunxi

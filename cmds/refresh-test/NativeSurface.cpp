@@ -59,7 +59,7 @@ sp<NativeSurface> SurfaceClient::createSurface(const char* name)
             String8(name), mDisplayDimension[0], mDisplayDimension[1], PIXEL_FORMAT_RGBA_8888, 0, nullptr, metadata, &outTransformHint);
     sp<NativeSurface> result(new NativeSurface(surface, mDisplayDimension[0], mDisplayDimension[1]));
 
-    printf("Transform hit: %d\n", outTransformHint);
+    printf("Transform hit: %u\n", outTransformHint);
     result->setTransform(ui::Transform::ROT_0);
 
     auto anw = static_cast<ANativeWindow*>(surface->getSurface().get());

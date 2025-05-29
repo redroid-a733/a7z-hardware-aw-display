@@ -136,7 +136,11 @@ int HdmiCecHal::open(
 
     cechal->common.module = const_cast<hw_module_t *>(module);
     *device = &cechal->common;
-    cechal.release();
+    if (cechal.release() == nullptr) {
+        DLOGE("Failed to release HdmiCecHal ownership");
+        return -1;
+    }
+
     ALOGD("Loading: sunxi HDMI CEC module");
     return 0;
 }

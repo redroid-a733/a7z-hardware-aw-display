@@ -100,18 +100,18 @@ void LayerPlanner::debugPrint(std::string* out, bool print)
     std::string msg;
     msg += std::string(
             "  |Composition|PLN| ZO|Alpha| BlendingMode|Transform| Dataspace| PixelFormat | FBC|    "
-            "  Handle      |    sourceCrop(LTRB)   |   displayFrame(LTRB)  |  scale  |  reason");
+            "  Handle      |    sourceCrop(LTRB)   |   displayFrame(LTRB)  |  scale  |S|  reason");
     LOG_OR_PRINT(print, out, msg);
 
     msg += std::string(
             "--+-----------+---+---+-----+-------------+---------+----------+-------------+----+---"
-            "---------------+-----------------------+-----------------------+---------+--------");
+            "---------------+-----------------------+-----------------------+---------+-+--------");
     LOG_OR_PRINT(print, out, msg);
 
     for (int i = 0; i < mTrack->layer_size(); ++i) {
         const LayerInfo& info = mTrack->layer(i);
         msg += StringPrintf("%02d|%11s|%3d|%3d|%5.3f|%13s|%9s|0x%08x|%13s|%4s|0x%016" PRIx64
-                            "|%5d,%5d,%5d,%5d|%5d,%5d,%5d,%5d|%4.2f %4.2f| 0x%016" PRIx64 "  %s  %s",
+                            "|%5d,%5d,%5d,%5d|%5d,%5d,%5d,%5d|%4.2f %4.2f|%d| 0x%016" PRIx64 "  %s  %s",
                 i, to_string(static_cast<HWC2::Composition>(info.composition())).c_str(),
                 info.planeid(), info.zpos(), info.alpha(),
                 to_string(static_cast<HWC2::BlendMode>(info.blending())).c_str(),
@@ -121,6 +121,7 @@ void LayerPlanner::debugPrint(std::string* out, bool print)
                 info.crop().top(), info.crop().right(), info.crop().bottom(),
                 info.displayframe().left(), info.displayframe().top(), info.displayframe().right(),
                 info.displayframe().bottom(), info.xscale(), info.yscale(),
+                info.split(),
                 info.features(),
                 getErrorCodeString(info.errorcode()), getHalDataspaceString((android_dataspace_t)info.dataspace()).c_str());
         LOG_OR_PRINT(print, out, msg);

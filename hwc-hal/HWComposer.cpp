@@ -42,7 +42,11 @@ int HWComposer::open(const struct hw_module_t *module,
 
     hwc->common.module = const_cast<hw_module_t *>(module);
     *device = &hwc->common;
-    hwc.release();
+    if (hwc.release() == nullptr) {
+        DLOGE("Failed to release HWComposer ownership");
+        return -1;
+    }
+
     DLOGI("Loading: sunxi hwcomposer module");
     return 0;
 }

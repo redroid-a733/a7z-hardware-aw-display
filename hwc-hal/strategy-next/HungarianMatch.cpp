@@ -24,12 +24,6 @@ namespace sunxi {
 
 PlaneSnapshot::PlaneSnapshot(const PlaneInfo& in) : info(in) {}
 
-PlaneInfo::PlaneInfo(PlaneIdx id, FeatureMask f)
-{
-    this->id = id;
-    this->features = f;
-}
-
 HungarianMatch::HungarianMatch() = default;
 
 void HungarianMatch::reset()
@@ -70,12 +64,48 @@ PlaneSnapshot* HungarianMatch::editPlaneSnapshot(PlaneIdx id)
     return nullptr;
 }
 
-std::optional<PlaneIdx> HungarianMatch::reservePlane(FeatureMask mask)
+std::optional<ReserveInfo> HungarianMatch::reservePlane(
+        const FeatureMask& mask, SplitDetectFunction splitDetect)
 {
     PlaneSnapshot* snapshot = findFreePlaneSnapshot(mask);
     if (snapshot) {
         snapshot->reserve = true;
-        return std::optional<PlaneIdx>{snapshot->info.id};
+
+        ReserveInfo info;
+        info.LHalfPlaneId = snapshot->info.id;
+        info.RHalfPlaneId = 0;
+        info.split = false;
+        return info;
+    }
+
+    if (splitDetect(mask)) {
+        FeatureMask newmask = mask;
+        newmask.limit.maxRgbWidth /= 2;
+        newmask.limit.maxYuvWidth /= 2;
+        newmask.limit.compressedBufferStride /= 2;
+
+        int i = 0;
+        PlaneSnapshot* snapshots[2];
+        while (i < 2) {
+            snapshots[i] = findFreePlaneSnapshot(newmask);
+            if (!snapshots[i])
+                break;
+            snapshots[i]->reserve = true;
+            i++;
+        }
+
+        if (i == 2) {
+            ReserveInfo info;
+            info.LHalfPlaneId = snapshots[0]->info.id;
+            info.RHalfPlaneId = snapshots[1]->info.id;
+            info.split = true;
+            return info;
+        }
+
+        // release the palne when failed out !
+        for (int c = 0; c < i; c++) {
+            snapshots[c]->reserve = false;
+        }
     }
     return std::nullopt;
 }
@@ -85,19 +115,19 @@ size_t HungarianMatch::freePlaneSnapshotCount() const
     return planeSnapshotAvailableCount();
 }
 
-bool HungarianMatch::featureMatch(FeatureMask a, FeatureMask r)
+bool HungarianMatch::featureMatch(const FeatureMask& a, const FeatureMask& r)
 {
-    return (a & r) == r;
+    return ((a.mask & r.mask) == r.mask) && hardwareLimitSatisfy(a, r);
 }
 
-PlaneSnapshot* HungarianMatch::findFreePlaneSnapshot(FeatureMask mask)
+PlaneSnapshot* HungarianMatch::findFreePlaneSnapshot(const FeatureMask& mask)
 {
     size_t index = 0;
     std::optional<size_t> found;
 
     for (auto& s : mSnapshots) {
         if (!s.owner && !s.reserve && featureMatch(s.info.features, mask)) {
-            if (!found || mSnapshots[*found].info.features > s.info.features) {
+            if (!found || mSnapshots[*found].info.features.mask > s.info.features.mask) {
                 found = index;
             }
         }
@@ -112,6 +142,14 @@ bool HungarianMatch::tryAddLayer(LayerNode* layer, std::optional<PlaneIdx> targe
     if (target) {
         /* edit the target plane directly, if we have specified the reserve palne index */
         PlaneSnapshot* t = editPlaneSnapshot(*target);
+        if (!featureMatch(t->info.features, layer->request)) {
+            /*
+             * if the reserved plane is not satisfy with this layer,
+             * clear the reserve flag, so that we can reuse it on the following process.
+             */
+            t->reserve = false;
+            return false;
+        }
         if (t->owner || !t->reserve) {
             return false;
         }
@@ -141,6 +179,53 @@ bool HungarianMatch::tryAddLayer(LayerNode* layer, std::optional<PlaneIdx> targe
     return hungarian(layer);
 }
 
+void HungarianMatch::bindLayerToPlaneSnapshot(PlaneSnapshot* snapshot, LayerNode* layer)
+{
+    layer->assign = snapshot->info.id;
+    mMatchedLayers.push_back(layer);
+    snapshot->owner = layer;
+    snapshot->reserve = false;
+}
+
+bool HungarianMatch::tryAddSplitLayer(
+        LayerNode* layerLH, LayerNode* layerRH, std::optional<ReserveInfo> reservePlanes)
+{
+    if (reservePlanes && reservePlanes->split) {
+        PlaneSnapshot* lh = editPlaneSnapshot(reservePlanes->LHalfPlaneId);
+        PlaneSnapshot* rh = editPlaneSnapshot(reservePlanes->RHalfPlaneId);
+
+        // reservePlanes are busy, just failed out !
+        if ((lh->owner || !lh->reserve) || (rh->owner || !rh->reserve))
+            return false;
+
+        bindLayerToPlaneSnapshot(lh, layerLH);
+        bindLayerToPlaneSnapshot(rh, layerRH);
+        return true;
+    }
+
+    /* when no any free plane, just return failure! */
+    if (planeSnapshotAvailableCount() < 2)
+        return false;
+
+    PlaneSnapshot* snapshotLH = findFreePlaneSnapshot(layerLH->request);
+    if (snapshotLH) {
+        // assign the owner first, so that we can find another snapshot for layerRH
+        snapshotLH->owner = layerLH;
+
+        PlaneSnapshot* snapshotRH = findFreePlaneSnapshot(layerRH->request);
+        if (snapshotRH) {
+            bindLayerToPlaneSnapshot(snapshotLH, layerLH);
+            bindLayerToPlaneSnapshot(snapshotRH, layerRH);
+            return true;
+        }
+
+        // free the LH snapshot on failure, and fallback to hungarian(LH, RH)
+        snapshotLH->owner = std::nullopt;
+    }
+
+    return hungarian(layerLH, layerRH);
+}
+
 bool HungarianMatch::find(
         LayerNode* layer, std::vector<PlaneSnapshot>& snapshots, std::vector<int>& hit)
 {
@@ -158,12 +243,15 @@ bool HungarianMatch::find(
     return false;
 }
 
-bool HungarianMatch::hungarian(LayerNode* layer)
+bool HungarianMatch::hungarian(LayerNode* layer, LayerNode* extra)
 {
     std::vector<LayerNode*> layers;
     layers.reserve(mMatchedLayers.size() + 1);
     layers.assign(mMatchedLayers.begin(), mMatchedLayers.end());
     layers.push_back(layer);
+
+    if (extra)
+        layers.push_back(extra);
 
     std::vector<PlaneSnapshot> snapshots;
     snapshots.reserve(mSnapshots.size());

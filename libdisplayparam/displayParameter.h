@@ -77,6 +77,7 @@ struct ConnectorParameter {
     uint32_t               best_crtc;
     struct FrameBufferInfo fb;
     uint8_t                logo[32];
+    uint8_t                dtsNodePath[256];
 };
 
 struct ScreenParameter {

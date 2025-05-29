@@ -26,6 +26,7 @@
 #include "CompressBuffer.h"
 #include "Layer.h"
 #include "ScreenTransform.h"
+#include "sunxi_hwc_types.h"
 #include "types.h"
 
 namespace sunxi {
@@ -67,7 +68,7 @@ struct DisplayConstraint {
     int Dataspace;
 
     // compress type of client target
-    FeatureMask FramebufferCompress;
+    FeatureBits FramebufferCompress;
 
     // Transform from framebuffer space to screen spac,
     // We need this matrix to calculate the final display window.
@@ -76,6 +77,10 @@ struct DisplayConstraint {
     // In shared scaler mode, the display engine can only process
     // one scaled layer at a time !
     bool SharedScaler = 0;
+
+    // Max RGB & YUV buffer width supported by hardware
+    int MaxRgbWidth = 2048;
+    int MaxYuvWidth = 2048;
 
     class IHWLayerDetector {
     public:
@@ -93,6 +98,7 @@ struct DisplayConstraint {
 struct PlaneData {
     PlaneIdx Id;
     std::vector<std::shared_ptr<Layer>> InputLayers;
+    ImageSplitMode SplitMode = SPLIT_NONE;
 };
 
 struct PlanningResult {

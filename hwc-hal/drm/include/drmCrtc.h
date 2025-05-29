@@ -59,6 +59,7 @@ public:
     const DrmProp& getGammaLutSizeProperty() const { return mGammaLutSize; }
     const DrmProp& getColorMatrixProperty() const { return mColorMatrix; }
     const DrmProp& getFrameRateChangeProperty() const { return mFrameRateChange; }
+    const DrmProp& getSmcMasterEnableProperty() const { return mSmcMasterEnable; }
     uint32_t getIndexInResourcesArray() const { return mIndexInResourcesArray; }
     DrmMode* getDefaultMode() const { return mDefaultMode.get(); }
     bool shareScaler() const { return mFeature.feat.share_scaler != 0; }
@@ -91,6 +92,7 @@ private:
     DrmProp mColorMatrix;
     DrmProp mFeatureBlob;
     DrmProp mFrameRateChange;
+    DrmProp mSmcMasterEnable;
 
     /* sunxi de feature info */
     de_disp_feature mFeature;

@@ -34,6 +34,11 @@
 #include "displayParameter.h"
 #endif
 
+#ifdef HWC_POWER_CLIENT_SUPPORTED
+#include <AwPowerAidlClient.h>
+using com::softwinner::power::AwPowerAidlClient;
+#endif
+
 namespace sunxi {
 
 DrmDeviceFactory::DrmDeviceFactory()
@@ -102,19 +107,30 @@ void DrmDeviceFactory::onHotplug(uint64_t timestamp_us)
 
 std::shared_ptr<DrmDisplay> DrmDeviceFactory::createDisplay(std::shared_ptr<DrmPipeline>& pipeline)
 {
+    int dpix, dpiy;
+
     if (pipeline->initBootstrpMode() != android::OK) {
         DLOGE("bootstrap mode init failed !");
         return nullptr;
     }
 
     DrmPipeline::Info info = pipeline->getPipelineInfo();
+
+    if (pipeline->connector()->internal()) {
+        dpix = info.physicalWidth ? (info.width * 25.4) / info.physicalWidth * 1000 : 240 * 1000;
+        dpiy = info.physicalHeight ? (info.height * 25.4) / info.physicalHeight * 1000 : 230 * 1000;
+    } else {
+        dpix = 240 * 1000;
+        dpiy = 230 * 1000;
+    }
+
     DeviceBase::Config config = {
             .name = std::string("default-config"),
             .configId = 0,
             .width = static_cast<int>(info.width),
             .height = static_cast<int>(info.height),
-            .dpix = info.physicalWidth ? static_cast<int>((info.width * 25.4) / info.physicalWidth) * 1000 : 240 * 1000,
-            .dpiy = info.physicalHeight ? static_cast<int>((info.height * 25.4) / info.physicalHeight) * 1000 : 230 * 1000,
+            .dpix = static_cast<int>(dpix),
+            .dpiy = static_cast<int>(dpiy),
             .vsyncPeriodNanos = static_cast<int>(1000000000ULL / info.refreshRate),
             .refreshRate = static_cast<int>(info.refreshRate),
     };
@@ -333,6 +349,15 @@ int DrmDeviceFactory::updateDisplays2()
         }
     }
 
+#ifdef HWC_POWER_CLIENT_SUPPORTED
+    if (mapping.size() >= 2) {
+        DLOGD("double display, set dfs to performance\n");
+        AwPowerAidlClient::setExtensionBoost("double_display_output", 0);
+    } else {
+        AwPowerAidlClient::setExtensionBoost("double_display_output", -1);
+    }
+#endif
+
     if (!mapping.size()) {
         /* turn off the primary display to reduce power consumption. */
         while (mConnectedDisplays.size()) {
@@ -385,15 +410,22 @@ int DrmDeviceFactory::updateDisplays2()
         sunxi::displayParameter::getMutableInstance().writeScreenParameter(
             map->connector->type(), map->connector->hwId(),
             [&](sunxi::ScreenParameter& screenParam){
+                std::string str;
                 screenParam.enable              = 1;
                 screenParam.connector.de_id     = map->crtc->getIndexInResourcesArray();
                 screenParam.connector.priority  = map->connector->priority();
                 screenParam.connector.best_crtc = map->connector->bestCrtc();
-
                 memset(screenParam.connector.logo, 0, sizeof(screenParam.connector.logo));
                 std::copy(mDynamicLogo[i].begin(),
                           mDynamicLogo[i].begin() + sizeof(screenParam.connector.logo) - 1,
                           screenParam.connector.logo);
+                memset(screenParam.connector.dtsNodePath, 0, sizeof(screenParam.connector.dtsNodePath));
+                if (!map->connector->node_path(&str)) {
+                    std::copy(str.begin(), str.begin() + strlen(str.c_str()), screenParam.connector.dtsNodePath);
+                    DLOGI("node_path len %d , %s", strlen(str.c_str()), str.c_str());
+                } else {
+                    DLOGI("get node_path err");
+                }
             });
 
         i++;

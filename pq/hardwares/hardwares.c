@@ -33,6 +33,9 @@ static struct pqal* aw1890_pq_impl_create(void);
 static struct pqal* aw1903_pq_impl_create(void);
 static struct pqal* aw1919_pq_impl_create(void);
 
+#define DISP_SUBSYS 0
+#define LCD_INTF    26
+
 struct hardware_table {
     int code;
     int version;
@@ -92,6 +95,21 @@ static int default_get_hardware_info(int* id, int* version, int *gamma_bitwidth)
     return 0;
 }
 
+static int default_get_lowlevel_info(int* disp_subsys, int* lcd_intf)
+{
+    lcd_screen_param_t* lcd_timing = calloc(1, sizeof(lcd_screen_param_t));
+
+    lcd_timing->lcd_node = 0;    /* default lcd, maybe need to optimize */
+    get_lcd_timing((char *)lcd_timing, sizeof(lcd_screen_param_t));
+
+    *disp_subsys = (int)lcd_timing->value[DISP_SUBSYS];
+    *lcd_intf = (int)lcd_timing->value[LCD_INTF];
+    dloge("disp_subsys:%d lcd_intf:%d\n", *disp_subsys, *lcd_intf);
+
+    free(lcd_timing);
+    return 0;
+}
+
 static int default_de_index_switch(int port)
 {
     pq_hardware_data_.port = port;
@@ -134,9 +152,14 @@ static struct pqal* aw1855_pq_impl_create(void)
 {
     static struct pqal aw1855_pqal = {
         .get_hardware_info = default_get_hardware_info,
+        .get_lowlevel_info = default_get_lowlevel_info,
         .de_index_switch = default_de_index_switch,
 
         .get_packet_store_index = default_get_packet_store_index,
+
+        /* unknown */
+        .set_unknown = unsupport_set_function,
+        .get_unknown = unsupport_get_function,
 
         .set_registers = de20x_set_registers,
         .get_registers = de20x_get_registers,
@@ -204,9 +227,14 @@ static struct pqal* aw1886_pq_impl_create(void)
 {
     static struct pqal aw1886_pqal = {
         .get_hardware_info = default_get_hardware_info,
+        .get_lowlevel_info = default_get_lowlevel_info,
         .de_index_switch = default_de_index_switch,
 
         .get_packet_store_index = default_get_packet_store_index,
+
+        /* unknown */
+        .set_unknown = unsupport_set_function,
+        .get_unknown = unsupport_get_function,
 
         .set_registers = de20x_set_registers,
         .get_registers = de20x_get_registers,
@@ -274,9 +302,14 @@ static struct pqal* aw1823_pq_impl_create(void)
 {
     static struct pqal aw1823_pqal = {
         .get_hardware_info = default_get_hardware_info,
+        .get_lowlevel_info = default_get_lowlevel_info,
         .de_index_switch = default_de_index_switch,
 
         .get_packet_store_index = default_get_packet_store_index,
+
+        /* unknown */
+        .set_unknown = unsupport_set_function,
+        .get_unknown = unsupport_get_function,
 
         .set_registers = de20x_set_registers,
         .get_registers = de20x_get_registers,
@@ -344,9 +377,14 @@ static struct pqal* aw1890_pq_impl_create(void)
 {
     static struct pqal aw1890_pqal = {
         .get_hardware_info = default_get_hardware_info,
+        .get_lowlevel_info = default_get_lowlevel_info,
         .de_index_switch = default_de_index_switch,
 
         .get_packet_store_index = default_get_packet_store_index,
+
+        /* unknown */
+        .set_unknown = unsupport_set_function,
+        .get_unknown = unsupport_get_function,
 
         .set_registers = de20x_set_registers,
         .get_registers = de20x_get_registers,
@@ -422,9 +460,14 @@ static struct pqal* aw1903_pq_impl_create(void)
 {
     static struct pqal aw1903_pqal = {
         .get_hardware_info = default_get_hardware_info,
+        .get_lowlevel_info = default_get_lowlevel_info,
         .de_index_switch = default_de_index_switch,
 
         .get_packet_store_index = default_get_packet_store_index,
+
+        /* unknown */
+        .set_unknown = unsupport_set_function,
+        .get_unknown = unsupport_get_function,
 
         .set_registers = de20x_set_registers,
         .get_registers = de20x_get_registers,
@@ -500,9 +543,14 @@ static struct pqal* aw1919_pq_impl_create(void)
 {
     static struct pqal aw1919_pqal = {
         .get_hardware_info = default_get_hardware_info,
+        .get_lowlevel_info = default_get_lowlevel_info,
         .de_index_switch = default_de_index_switch,
 
         .get_packet_store_index = default_get_packet_store_index,
+
+        /* unknown */
+        .set_unknown = unsupport_set_function,
+        .get_unknown = unsupport_get_function,
 
         .set_registers = de20x_set_registers,
         .get_registers = de20x_get_registers,

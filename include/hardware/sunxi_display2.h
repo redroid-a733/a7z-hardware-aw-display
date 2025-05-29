@@ -995,6 +995,7 @@ enum tag_DISP_CMD
     DISP_GET_HW_INFO = 0x21,
     DISP_GET_BOOT_CONFIG = 0x22,
     DISP_DEVICE_GET_FPS = 0x23,
+    DISP_GET_HW_INFO_NEXT = 0x24,
 
     //----layer----
     DISP_LAYER_ENABLE = 0x40,
@@ -1125,6 +1126,12 @@ struct disp_vsync_timestame {
     int64_t  timestamp;
 };
 
+struct disp_channel_linebuf_feature {
+	u32 scaler_lbuffer_yuv;
+	u32 scaler_lbuffer_rgb;
+	u32 scaler_lbuffer_yuv_ed;
+};
+
 /* struct disp_channel_hw_feat - channel hardware info struct
  *
  * @type: 1:video channel 0: ui channel
@@ -1194,6 +1201,15 @@ struct disp_hw_info {
 		long long reserve0;
 		struct disp_de_hw_info *disp;
 	};
+};
+
+struct disp_hw_info_next {
+    unsigned int chn_num; // always = disp_channel_hw_info chn_num, the memory order is also equal
+    union {
+        long long reserve0;
+        struct disp_channel_linebuf_feature *lbuf;
+    };
+    long long reserve1;
 };
 
 /* struct disp_boot_config - display boot config

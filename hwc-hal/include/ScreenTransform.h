@@ -171,6 +171,8 @@ public:
         *y = mScaleY;
     }
 
+    bool scaled() const { return mHasScale; }
+
     std::string toString() {
         std::ostringstream debugstr;
         debugstr << "FrameBufferBounds[" << mFramebufferBounds.width() << ", " << mFramebufferBounds.height() << "] "
@@ -201,6 +203,7 @@ private:
 
         mTransform = Matrix();
         mTransform.setScale(sx, sy);
+        mHasScale = (sx != 1.0f) || (sy != 1.0f);
 
         float tx = mScreenBounds.width()  * (1.0f - mScaleX) / 2.0f;
         float ty = mScreenBounds.height() * (1.0f - mScaleY) / 2.0f;
@@ -212,6 +215,7 @@ private:
     Rect mScreenBounds;
     float mScaleX;  // scale factor at x direction
     float mScaleY;  // scale factor at y direction
+    bool mHasScale = false;
 
     Matrix mTransform;
 };

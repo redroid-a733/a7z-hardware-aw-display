@@ -280,6 +280,7 @@ int de35x_get_dlc(char* data, int size)
     for (int i = 0; i < DLC_ALL_COUNT; i++) {
         dloge("dlc->value[%d]=%d", i, dlc->value[i]);
     }
+    dlc->id = DLC_CTRL;
     memcpy(data, dlc, sizeof(dlc_module_param_t));
     free(dlc);
     return 0;

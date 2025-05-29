@@ -69,6 +69,7 @@ public:
     int priority() const;
     void setPriority(int priority) { mPriority = priority; }
     int bestCrtc() const;
+    int node_path(std::string* str) const;
     void setBestCrtc(int bestCrtc) { mBestCrtc = bestCrtc; }
     drmModeConnection connection() const { return mStatus; }
     uint32_t type() const { return mType; }
@@ -120,6 +121,7 @@ private:
     DrmProp mHWIdProp;
     DrmProp mPriorityProp;
     DrmProp mBestCrtcProp;
+    DrmProp mNodePathProp;
 
     mutable std::mutex mLock;
     uint32_t mType = DRM_MODE_CONNECTOR_Unknown;
@@ -130,6 +132,7 @@ private:
     uint32_t mPhysicalHeight = 0;
     int32_t mPriority = -1;
     int32_t mBestCrtc = -1;
+    char mDtsNodePath[256];
 
     std::vector<uint32_t> mSupportedEncoders;
     std::unique_ptr<DrmEncoder> mEncoder;

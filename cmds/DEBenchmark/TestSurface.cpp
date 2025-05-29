@@ -59,7 +59,7 @@ sp<TestSurface> SurfaceClient::createSurface(const char* name)
             String8(name), mDisplayDimension[0], mDisplayDimension[1], PIXEL_FORMAT_RGBA_8888, 0, nullptr, metadata, &outTransformHint);
     sp<TestSurface> result(new TestSurface(surface, mDisplayDimension[0], mDisplayDimension[1]));
 
-    printf("Transform hit: %d\n", outTransformHint);
+    printf("Transform hit: %u\n", outTransformHint);
     result->setTransform(ui::Transform::ROT_0);
 
     return result;

@@ -237,7 +237,7 @@ static int printAllTypeAndId(void)
         printf("%3d]: ", m.first);
 
         for (uint32_t id : m.second)
-            printf("%d ", id);
+            printf("%u ", id);
 
         printf("\n");
     }

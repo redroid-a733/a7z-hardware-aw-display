@@ -24,6 +24,7 @@
 #include "Layer.h"
 #include "private_handle.h"
 #include "helper.h"
+#include "utils.h"
 
 namespace sunxi {
 
@@ -269,7 +270,7 @@ bool isLayerUpdated(const std::shared_ptr<Layer>& layer)
 
 bool isCompressedLayer(const std::shared_ptr<Layer>& layer)
 {
-    return (layer->featureMask() & ePlaneFeatureAFBD) || (layer->featureMask() & ePlaneFeatureTFBD);
+    return isCompressedFeatures(layer->featureMask().mask);
 }
 
 int getLayerPixelFormat(const std::shared_ptr<Layer>& layer)
@@ -332,8 +333,7 @@ size_t computeLayerMemoryFootprint(const std::shared_ptr<Layer>& layer, const Sc
     float footprint = w * h * bytePerPixel;
 
     // Suppose all compressed buffer have a compression ratio of 0.4
-    if ((layer->featureMask() & ePlaneFeatureAFBD) || (layer->featureMask() & ePlaneFeatureTFBD) ||
-            isAfbcBuffer(layer->bufferHandle()))
+    if (isCompressedFeatures(layer->featureMask().mask) || isAfbcBuffer(layer->bufferHandle()))
         footprint *= 0.4;
 
     // For scale down layers,
@@ -363,6 +363,10 @@ size_t computeLayerMemoryFootprint(const std::shared_ptr<Layer>& layer, const Sc
  */
 #define DRM_FORMAT_MOD_VENDOR_PVR 0x92
 #define fourcc_mod_get_vendor(modifier) (((modifier) >> 56) & 0xff)
+
+#ifdef fourcc_mod_is_vendor
+#undef fourcc_mod_is_vendor
+#endif
 #define fourcc_mod_is_vendor(modifier, vendor) (fourcc_mod_get_vendor(modifier) == vendor)
 
 static int BitMaskCount(uint64_t mask)
@@ -372,11 +376,13 @@ static int BitMaskCount(uint64_t mask)
     return count;
 }
 
-void Layer::updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureMask fixed)
+void Layer::updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureBits fixed)
 {
     uint64_t modifier = 0;
 
     if (layer) {
+        initFeatureMask(layer->mRequestFeature);
+
         android::GraphicBufferMapper& mapper = android::GraphicBufferMapper::getInstance();
         if (mapper.getMapperVersion() < android::GraphicBufferMapper::GRALLOC_4) {
             DLOGW("GraphicBufferMapper not support getPixelFormatModifier API yet!");
@@ -386,21 +392,31 @@ void Layer::updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureMask f
                 DLOGW("getPixelFormatModifier return error: %d", status);
         }
 
-        layer->mRequestFeature = ePlaneFeatureAlpha | fixed;
-        if ( isYuvFormat(layer)) layer->mRequestFeature |= ePlaneFeatureVideo;
+        layer->mRequestFeature.mask = ePlaneFeatureAlpha | fixed;
+        if (isYuvFormat(layer)) layer->mRequestFeature.mask |= ePlaneFeatureVideo;
         if (isAfbcBuffer(layer)) {
-            layer->mRequestFeature |= ePlaneFeatureAFBD;
-            if (isYuvFormat(layer) && layer->transform() != HWC2::Transform::None)
-                layer->mRequestFeature |= ePlaneFeatureAFBD_ROT;
+            Rect sourceCrop(layer->sourceCrop());
+            layer->mRequestFeature.mask |= ePlaneFeatureAFBD;
+            layer->mRequestFeature.limit.compressedBufferStride = sourceCrop.width();
+            if (isYuvFormat(layer) && layer->transform() != HWC2::Transform::None) {
+                auto [left, top] = getAfbcImageCrop(layer->bufferHandle());
+                layer->mRequestFeature.mask |= ePlaneFeatureAFBD_ROT;
+                layer->mRequestFeature.limit.afbcRotateHeight = top + sourceCrop.height();
+            }
         }
 
         if (fourcc_mod_is_vendor(modifier, DRM_FORMAT_MOD_VENDOR_PVR) &&
                 (modifier & DRM_FORMAT_RESERVED)) {
-            layer->mRequestFeature |= ePlaneFeatureTFBD;
+            Rect sourceCrop(layer->sourceCrop());
+            layer->mRequestFeature.mask |= ePlaneFeatureTFBD;
+            layer->mRequestFeature.limit.compressedBufferStride = sourceCrop.width();
         }
 
-        if (BitMaskCount(layer->mRequestFeature & COMPRESS_MASK) > 1) {
-            LOG_ALWAYS_FATAL("invalid compressed buffer mask: 0x%" PRIx64, layer->mRequestFeature);
+        if (getLayerPixelFormat(layer) == HAL_PIXEL_FORMAT_RGBA_1010102)
+            layer->mRequestFeature.mask |= ePlaneFeatureRGBA1010102;
+
+        if (BitMaskCount(layer->mRequestFeature.mask & COMPRESS_MASK) > 1) {
+            LOG_ALWAYS_FATAL("invalid compressed buffer mask: 0x%" PRIx64, layer->mRequestFeature.mask);
         }
     }
 }

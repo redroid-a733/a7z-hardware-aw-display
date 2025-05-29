@@ -36,7 +36,6 @@ cc_defaults{
         "hardware/aw/display/hwc-hal/rotator",
         "hardware/aw/gpu/include",
         "hardware/aw/gpu",
-        "hardware/aw/display/drmconfig-service/include",
     ],
 
     cflags : [
@@ -118,14 +117,16 @@ cc_test
         "-DHWC2_INCLUDE_STRINGIFICATION",
         "-DHWC2_USE_CPP11",
         "-std=c++17",
+        "-Wno-unused-parameter",
     ],
 
-    static_libs: ["layer_trace_proto"],
+    static_libs: ["layer_trace_proto", "libhwc-planeinfo-static"],
     shared_libs: ["libprotobuf-cpp-lite", "libbase"],
 
     include_dirs: [
         "hardware/libhardware/include",
         "hardware/aw/display/hwc-hal/strategy-next/mock",
         "hardware/aw/display/hwc-hal/include",
+        "hardware/aw/display/include",
     ],
 }

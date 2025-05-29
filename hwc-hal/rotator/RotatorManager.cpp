@@ -340,6 +340,8 @@ int RotateSession::createAsyncRotateTask(const std::shared_ptr<Layer>& layer)
     outbuf->align  = align;
     outbuf->format = handle->format;
     outbuf->buffer = nullptr;
+    if (handle->usage & GRALLOC_USAGE_PROTECTED)
+        outbuf->maskFlag |= OUTPUT_BUF_PROTECT;
 
     int acquireFence;
     int ret = mBufferPool->acquireBuffer(&(outbuf->buffer), &acquireFence);

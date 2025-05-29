@@ -25,7 +25,7 @@ typedef struct _lcd_screen_param_t{
     int id; //27
     unsigned int lcd_node;
     unsigned int value[LCD_REG_COUNT];
-}lcd_screen_param_t;
+} lcd_screen_param_t;
 
 int set_lcd_timing(const char* data, int size);
 int get_lcd_timing(char* data, int size);

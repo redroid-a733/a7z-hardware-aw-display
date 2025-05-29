@@ -581,6 +581,14 @@ struct de_channel_feature {
 	u8 hw_id;
 };
 
+struct de_channel_linebuf_feature {
+	u32 scaler_lbuffer_yuv;
+	u32 scaler_lbuffer_rgb;
+	u32 scaler_lbuffer_yuv_ed;
+	u8 afbc_rotate_support;
+	u32 limit_afbc_rotate_height;
+};
+
 struct de_disp_mod_support {
 	union {
 		u32 v;

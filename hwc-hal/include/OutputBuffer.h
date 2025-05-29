@@ -24,6 +24,12 @@
 
 namespace sunxi {
 
+enum OutputBufferFlag {
+    OUTPUT_BUF_DEFAULT = 0,
+    OUTPUT_BUF_PROTECT = 1 << 0,
+    OUTPUT_BUF_MASK = OUTPUT_BUF_PROTECT,
+};
+
 typedef struct OutputBuffer {
     const PrivateBuffer_t* buffer;
     uniquefd acquireFence;
@@ -31,6 +37,7 @@ typedef struct OutputBuffer {
     int height;
     int align;
     int format;
+    int maskFlag;
 } OutputBuffer_t;
 
 } // namespace sunxi

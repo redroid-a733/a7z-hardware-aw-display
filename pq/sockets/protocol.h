@@ -41,11 +41,14 @@ struct pq_package {
 
 /*
  * pq packet id
+ * We define that the new ID must not conflict with any other repositories,
+ * otherwise it will affect the compatibility of TigerLCD!!!!
  */
 enum {
     HARDWARE_INFO = 1,
     SINGLE_REG = 2,
     REG_SET = 3,
+    LOWLEVEL_INFO = 10,
     GAMMA_LUT = 11,
     PEAK_SHARP = 12,
     LTI_SHARP = 13,
@@ -88,6 +91,17 @@ struct platform_version_packet {
         int de_version;
     };
     int gamma_bitwidth;
+    int protocol_version;
+} __attribute__((packed));
+
+struct lowlevel_info {
+    int id;
+    /* 1:disp2, 2:DRM */
+    int disp_subsys;
+    /* 16:DSI 7:LVDS 17:RGB */
+    int lcd_intf;
+    int reserve0;
+    int reserve1;
 } __attribute__((packed));
 
 struct register_data {

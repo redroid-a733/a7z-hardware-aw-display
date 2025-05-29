@@ -33,6 +33,13 @@ struct pqal {
     int (*get_hardware_info)(int* id, int* version, int* gamma_bitwidth);
 
     /*
+     * Get hardware platform info,
+     *  disp_subsys: disp2(1) or DRM(2)
+     *  lcd_intf: DSI(1)/LVDS(2)/RGB(3)
+     */
+    int (*get_lowlevel_info)(int *disp_subsys, int *lcd_intf);
+
+    /*
      * switch the pq target de port:
      *  port == 0 --> DE0
      *  port == 1 --> DE1
@@ -105,6 +112,9 @@ struct pqal {
     /* lcd param */
     int (*set_lcd_param)(const char* data, int size);
     int (*get_lcd_param)(char* data, int size);
+    /* unknown */
+    int (*set_unknown)(const char* data, int size);
+    int (*get_unknown)(char* data, int size);
 };
 
 struct hardware_data {

@@ -21,14 +21,17 @@ soong_config_module_type {
         "hwc_use_drmkms",
         "hwc_enable_hdr",
         "hwc_enable_dramdfs_service",
+        "hwc_enable_power_client",
         "hwc_enable_vrr",
         "hwc_enable_displayparam",
+        "hwc_enable_split_layer",
     ],
     properties: [
         "cflags",
         "shared_libs",
         "include_dirs",
         "static_libs",
+        "srcs",
     ],
 }
 
@@ -45,11 +48,19 @@ soong_config_bool_variable {
 }
 
 soong_config_bool_variable {
+    name: "hwc_enable_power_client",
+}
+
+soong_config_bool_variable {
     name: "hwc_enable_vrr",
 }
 
 soong_config_bool_variable {
     name: "hwc_enable_displayparam",
+}
+
+soong_config_bool_variable {
+    name: "hwc_enable_split_layer",
 }
 
 libhwc3_platform_rules {
@@ -74,6 +85,14 @@ libhwc3_platform_rules {
                 "libbinder_ndk",
             ]
         },
+        hwc_enable_power_client: {
+            cflags: [
+                "-DHWC_POWER_CLIENT_SUPPORTED",
+            ],
+            shared_libs: [
+                "libpower_aidl_client_ndk",
+            ]
+        },
     }
 }
 
@@ -84,6 +103,27 @@ libhwc3_platform_rules {
             cflags: ["-DHWC_DISPPARAM_SUPPORTED"],
             include_dirs: ["hardware/aw/display/libdisplayparam"],
             static_libs: ["libdisplayparameter"],
+        },
+    }
+}
+
+libhwc3_platform_rules {
+    name: "libhwc3_split_layer_defaults",
+    soong_config_variables: {
+        hwc_enable_split_layer: {
+            cflags: [
+                "-DHWC_USE_STRATEGY_NEXT",
+            ],
+            static_libs: [
+                "sunxi-drmhwc-strategy-static",
+                "layer_trace_proto",
+            ],
+            conditions_default: {
+                srcs: [
+                    "common/LayerPlanner.cpp",
+                    "strategy/Strategy.cpp",
+                ],
+            },
         },
     }
 }
@@ -177,7 +217,6 @@ cc_library_static {
         "common/Layer.cpp",
         "common/Display.cpp",
         "common/DisplayConfig.cpp",
-        "common/LayerPlanner.cpp",
         "common/DeviceConnection.cpp",
         "common/DeviceManager.cpp",
         "common/Debug.cpp",
@@ -188,7 +227,6 @@ cc_library_static {
         "common/Formats.cpp",
         "common/ConfigManager.cpp",
 
-        "strategy/Strategy.cpp",
         "vendorservice/general/VendorServiceAdapter.cpp",
         "disp2/GeneralDeviceFactory.cpp",
         "disp2/Compositor.cpp",
@@ -218,14 +256,14 @@ cc_library_static {
         "writeback/render/KeystoneRender.cpp",*/
     ],
 
-    defaults: ["libhwc3_default_rules"],
+    defaults: ["libhwc3_default_rules", "libhwc3_split_layer_defaults"],
     shared_libs: [
         "libdisplayconfig",
         "vendor.display.config@1.0-impl",
         "libhwc-postprocess",
     ],
 
-    local_include_dirs: ["strategy", "dramdfs"],
+    local_include_dirs: ["strategy", "dramdfs", "strategy-next"],
 }
 
 cc_library_static {
@@ -263,6 +301,20 @@ cc_library_static {
     defaults: [
         "sunxidisplayconfig_defaults",
     ],
+}
+
+cc_library_static {
+    name: "libhwc-planeinfo-static",
+    srcs: [
+        "common/PlaneInfo.cpp",
+    ],
+    include_dirs: [
+        "hardware/aw/display/include",
+        "hardware/aw/display/hwc-hal/include",
+        "hardware/libhardware/include",
+    ],
+    host_supported   : true,
+    vendor_available : true,
 }
 
 cc_library_static {

@@ -19,6 +19,7 @@
 
 #include <memory>
 #include "Device.h"
+#include "types.h"
 
 struct syncinfo;
 struct disp_layer_config2;
@@ -76,6 +77,9 @@ public:
     virtual int setColorMatrix(const float *matrix) = 0;
     virtual int submitLayer(unsigned int syncnum, disp_layer_config2* configs, int configCount) = 0;
     virtual void reconfigBandwidthLimitation(const DeviceBase::Config& config) = 0;
+
+    // adapt to strategy-next
+    virtual std::vector<PlaneInfo>& getHardwarePlaneInfos() = 0;
 
     virtual ~CompositionEngine() = default;
 };

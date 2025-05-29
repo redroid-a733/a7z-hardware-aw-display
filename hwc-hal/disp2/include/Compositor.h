@@ -23,15 +23,26 @@
 #include <queue>
 #include <future>
 
-#include "FramerateAuditor.h"
+#ifdef HWC_USE_STRATEGY_NEXT
+#include "ChannelConfig.h"
+#include "planner.h"
+#else
 #include "LayerPlanner.h"
-#include "ScreenTransform.h"
-#include "scope_lock.h"
-#include "hardware/sunxi_display2.h"
-#include "PerfMonitor.h"
 #include "deperf.h"
+#define HWC_DE_PERF_ENABLED (1)
+#endif
+
+#include "FramerateAuditor.h"
+#include "PerfMonitor.h"
+#include "ScreenTransform.h"
+#include "hardware/sunxi_display2.h"
+#include "scope_lock.h"
 
 namespace sunxi {
+
+#ifdef HWC_USE_STRATEGY_NEXT
+using PlanConstraint = DisplayConstraint;
+#endif
 
 class Compositor;
 
@@ -48,6 +59,10 @@ public:
     static std::unique_ptr<Frame> createFrame(int layerCount);
     void dump(std::string& out) const;
 
+    //for sync commit
+    void waitForCommitFinish();
+    void commitFinish();
+
 private:
     void threadLoop();
     void commitFrame(Frame* frame);
@@ -63,6 +78,10 @@ private:
     std::queue<std::unique_ptr<Frame>> mPendingFrames;
     std::unique_ptr<Frame> mPrevFrame;
     PerfMonitor mPerf;
+
+    // for sync commit
+    mutable std::mutex mSyncCommitLock;
+    mutable std::condition_variable mSyncCommitCondition;
 };
 
 class CompositionEngine;
@@ -143,14 +162,20 @@ private:
     // increase when user repeatedly request freeze
     unsigned int mFreezeCount;
 
+#ifdef HWC_USE_STRATEGY_NEXT
+    LayerPlanner mLayerPlanner;
+    std::unique_ptr<PlanningResult> mAssignment;
+    // Hook for format/scaler/rotate capabilities detect
+    std::shared_ptr<DisplayConstraint::IHWLayerDetector> mLayerDetector;
+#else
     LayerPlanner mLayerPlanner;
     std::unique_ptr<PlanningOutput> mAssignment;
+    // Hook for format/scaler/rotate capabilities detect
+    std::shared_ptr<PlanConstraint::IHWLayerDetector> mLayerDetector;
+#endif
 
     // Framebuffer to screen transform
     ScreenTransform mTransform;
-
-    // Hook for format/scaler/rotate capabilities detect
-    std::shared_ptr<PlanConstraint::IHWLayerDetector> mLayerDetector;
 
     // commit thread
     std::unique_ptr<Frame> mCurrentFrame;
@@ -190,7 +215,10 @@ private:
     // Override composition strategy for debug purpose
     std::optional<StrategyType> mUserSpecifiedStrategy{std::nullopt};
 
+#ifdef HWC_DE_PERF_ENABLED
     std::unique_ptr<DePerf> mDePerf;
+#endif
+    int mCompressType;
 };
 
 } // namespace sunxi

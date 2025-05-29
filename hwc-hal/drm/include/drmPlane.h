@@ -74,7 +74,7 @@ public:
 
     struct FeatureInfo {
         uint32_t planeId;
-        uint32_t mask;
+        FeatureMask mask;
     };
 
     FeatureInfo feature() const { return mFeature; }
@@ -84,9 +84,10 @@ public:
      */
     const OverlayProps* getOverlayProps(int index);
     int getOverlayCount() const { return mOverlayProps.size(); }
+    std::string toString() const;
 
 private:
-    DrmPlane(uint32_t id) : mId(id) { };
+    DrmPlane(uint32_t id);
     void initFeature();
     void initFormatModifiers();
 
@@ -107,6 +108,7 @@ private:
     DrmProp mSrcH;
     DrmProp mType;
     DrmProp mInFormats;
+    DrmProp mFeatures;
     DrmProp mRotation;
 
     DrmProp mZorder;
@@ -121,11 +123,15 @@ private:
 
     DrmProp mCompressedImageCrop;
 
+    /* sunxi de channel feature info */
+    de_channel_feature mChannelFeature;
+    de_channel_linebuf_feature mLineBufferFeature;
+
     std::vector<OverlayProps> mOverlayProps;
 
     std::vector<uint32_t> mFormats;
     std::set<uint64_t> mModifiers;
-    FeatureInfo mFeature {0, 0};
+    FeatureInfo mFeature;
 };
 
 } // namespace sunxi

@@ -37,6 +37,7 @@ public:
     int setColorMatrix(const float *matrix) override;
     int submitLayer(unsigned int syncnum, disp_layer_config2* configs, int configCount) override;
     void reconfigBandwidthLimitation(const DeviceBase::Config& config) override;
+    std::vector<PlaneInfo>& getHardwarePlaneInfos() override { return mHardwarePlanes; }
 
 private:
     explicit CompositionEngineV2Impl(int id, bool asPrimary);
@@ -52,6 +53,7 @@ private:
     bool mIommuEnabled;
     bool mPrimary;
     bool mUseLegacyDramInfo;
+    std::vector<PlaneInfo> mHardwarePlanes;
 };
 
 } // namespace sunxi

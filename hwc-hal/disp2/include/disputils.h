@@ -17,6 +17,8 @@
 #ifndef _disp_utils_
 #define _disp_utils_
 
+#include <vector>
+
 #include <linux/fb.h>
 #include "hardware/sunxi_display2.h"
 
@@ -46,7 +48,9 @@ int getDisplayOutputType(int disp);
 int getDeFeature(std::shared_ptr<struct disp_hw_info>& feature);
 int getDisplayOutputSize(int disp, int* width, int* height);
 int getDisplayVsyncTimestamp(int32_t *disp, int64_t* timestamp);
-const char *outputType2Name(int type);
+const char* outputType2Name(int type);
+std::vector<struct disp_channel_linebuf_feature> getChannelLineBufferInfo(
+        const struct disp_hw_info* hwinfo, int hwindex);
 
 bool checkNeedLimitPolicy();
 

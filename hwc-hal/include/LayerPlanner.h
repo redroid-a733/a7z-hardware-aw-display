@@ -24,12 +24,9 @@
 #include <android-base/unique_fd.h>
 
 #include "Display.h"
+#include "ChannelConfig.h"
 
 namespace sunxi {
-
-const int SLOT_PER_CHANNEL = 4;
-const int INVALID_CHANNEL = -1;
-const int INVALID_SLOT = -1;
 
 enum StrategyType {
     /*
@@ -99,55 +96,6 @@ struct PlanConstraint {
         virtual ~IHWLayerDetector() = default;
     };
     std::shared_ptr<IHWLayerDetector> Detector;
-};
-
-struct OutputBuffer;
-struct RotatedBuffer {
-    const struct OutputBuffer* buffer;
-    android::base::unique_fd fence;
-    hwc_rect_t crop;
-};
-
-struct PostProcessBuffer {
-    buffer_handle_t buffer;
-    int width;
-    int height;
-    android::base::unique_fd fence;
-};
-
-struct ChannelConfig {
-    // Hardware index of this channel
-    size_t Index;
-
-    // Declare if is video channel
-    bool VideoChannel;
-    bool AFBDChannel;
-
-    float ScaleX, ScaleY;
-
-    struct Slot {
-        // Declare if the slot is in use
-        bool Enable;
-        bool DimLayer;
-        size_t Z;
-        std::shared_ptr<Layer> InputLayer;
-
-        std::optional<RotatedBuffer> rotBuffer;
-        std::optional<PostProcessBuffer> ppBuffer;
-    } Slots[SLOT_PER_CHANNEL];
-
-    // Reset hardware channel as disbale status
-    inline ChannelConfig() {
-        Index = 0;
-        VideoChannel = false;
-        AFBDChannel = false;
-        for (size_t i = 0; i < SLOT_PER_CHANNEL; ++i) {
-            Slots[i].Enable = false;
-            Slots[i].DimLayer = false;
-            Slots[i].Z = 0;
-            Slots[i].InputLayer.reset();
-        }
-    }
 };
 
 // This structure is used to keep Track of the reason for being assigned

@@ -120,7 +120,7 @@ public:
     };
     void registerLayerDestroyListener(std::weak_ptr<DestroyedListener> listener);
 
-    static void updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureMask fixed = 0);
+    static void updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureBits fixed = 0);
 
 private:
     static std::atomic<hwc2_layer_t> mNextLayerId;
@@ -146,7 +146,7 @@ private:
     hwc_color_t mSolidColor;
     bool mColorTransform;
     std::vector<hwc_rect_t> mDamageRects;
-    FeatureMask mRequestFeature{0};
+    FeatureMask mRequestFeature;
 
     uniquefd mAcquireFence;
 

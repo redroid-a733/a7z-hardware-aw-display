@@ -19,21 +19,15 @@
 #define SUNXI_DRM_HWC_TYPES_H_
 
 #include <stdint.h>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
+
 #include "Feature.h"
+#include "PlaneInfo.h"
 
 namespace sunxi {
-
-typedef uint32_t PlaneIdx;
-
-struct PlaneInfo {
-    PlaneIdx id;
-    FeatureMask features;
-
-    PlaneInfo(PlaneIdx id, FeatureMask f);
-};
 
 struct LayerNode;
 
@@ -55,6 +49,14 @@ struct LayerNode {
     std::optional<PlaneIdx> assign;
 };
 
+struct ReserveInfo {
+    PlaneIdx LHalfPlaneId;
+    PlaneIdx RHalfPlaneId;
+    bool split;
+};
+
+using SplitDetectFunction = std::function<bool(const FeatureMask&)>;
+
 class HungarianMatch {
 public:
     HungarianMatch();
@@ -63,17 +65,24 @@ public:
     void updatePlaneSnapshots(const std::vector<PlaneInfo>& planes);
     const std::vector<LayerNode*>& matchedLayers();
     bool tryAddLayer(LayerNode* layer, std::optional<PlaneIdx> target = std::nullopt);
-    std::optional<PlaneIdx> reservePlane(FeatureMask mask);
+    bool tryAddSplitLayer(LayerNode* layerLH, LayerNode* layerRH, std::optional<ReserveInfo> reservePlanes = std::nullopt);
+    std::optional<ReserveInfo> reservePlane(
+            const FeatureMask& mask, SplitDetectFunction splitDetect);
     size_t freePlaneSnapshotCount() const;
 
 private:
-    static bool featureMatch(FeatureMask a, FeatureMask r);
+    static bool featureMatch(const FeatureMask& a, const FeatureMask& r);
     int planeSnapshotAvailableCount() const;
-    PlaneSnapshot* findFreePlaneSnapshot(FeatureMask mask);
+    PlaneSnapshot* findFreePlaneSnapshot(const FeatureMask& mask);
     PlaneSnapshot* editPlaneSnapshot(PlaneIdx id);
-    bool hungarian(LayerNode* layer);
+    /*
+     * Add an additional param 'extra LayerNode' to support the splitting layer match,
+     * We will split the 4k layer into left and right half-images.
+     */
+    bool hungarian(LayerNode* layer, LayerNode* extra = nullptr);
     static bool find(
             LayerNode* layer, std::vector<PlaneSnapshot>& snapshots, std::vector<int>& hit);
+    void bindLayerToPlaneSnapshot(PlaneSnapshot* snapshot, LayerNode* layer);
 
 private:
     std::vector<LayerNode*> mMatchedLayers;

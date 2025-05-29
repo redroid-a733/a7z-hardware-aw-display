@@ -63,3 +63,18 @@ cc_test {
     defaults: ["cc_test_defaults"],
 }
 
+cc_test {
+    name: "split_layer_tests",
+    host_supported: true,
+
+    srcs: ["split_layer_tests.cpp"],
+
+    include_dirs: [
+        "system/core/include",
+        "hardware/libhardware/include",
+        "hardware/aw/display/hwc-hal",
+        "hardware/aw/display/hwc-hal/rotator",
+        "hardware/aw/display/hwc-hal/include",
+        "hardware/aw/display/include",
+    ],
+}

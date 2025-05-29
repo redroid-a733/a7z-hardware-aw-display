@@ -36,6 +36,7 @@ enum FallbackErrorCode {
     ePremultAlpha,
     eNoSuitablePlane,
     eNoAvailableScaler,
+    eAfbcRotateLimitHeight,
 };
 
 static inline const char* getErrorCodeString(int error) {
@@ -57,6 +58,7 @@ static inline const char* getErrorCodeString(int error) {
         case ePremultAlpha: return "premultiplied alpha not supported";
         case eNoSuitablePlane: return "no suitable hardware plane for layer";
         case eNoAvailableScaler: return "no available hardware scaler";
+        case eAfbcRotateLimitHeight: return "afbc rotate limit height";
         default: return "unknown";
     }
 }

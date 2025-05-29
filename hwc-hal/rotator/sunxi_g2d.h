@@ -225,6 +225,9 @@ typedef enum {
     G2D_ROT_H = 0x00001000,
     G2D_ROT_V = 0x00002000,
 
+    /* record special flag bit16 ~ 23(0x00ff0000) */
+    G2D_BUF_PROTECT = 0x00010000,
+
 /*  G2D_SM_TDLR_1  =    0x10000000, */
     G2D_SM_DTLR_1 = 0x10000000,
 /*  G2D_SM_TDRL_1  =    0x20000000, */

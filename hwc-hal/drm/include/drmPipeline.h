@@ -69,6 +69,7 @@ struct LayerData {
     std::vector<std::unique_ptr<OutputImage>> images;
     uint32_t planeId;
     uint32_t zorder;
+    ImageSplitMode split;
     android::base::unique_fd fence;
 };
 
@@ -83,6 +84,7 @@ struct PipelineMetadata {
     std::optional<EnhanceDemo> demo_mode;
     std::optional<uint32_t> pixelFormat;
     std::optional<uint32_t> dynamicRange;
+    std::optional<uint32_t> safebufFlag;
 
     // smart backlight control: 1 - enable, 0 - disable
     std::optional<uint32_t> smartbacklight;
@@ -176,6 +178,7 @@ private:
     bool setupPlaneState(DrmAtomicRequest* request, LayerData* in);
     bool setupPipeline(DrmAtomicRequest* request, int active);
     bool resetPipeline(DrmAtomicRequest* request);
+    bool setupPipelineDependency(DrmAtomicRequest* request, std::vector<LayerData>& composition);
     bool setupOverlayProperties(DrmAtomicRequest* request, DrmPlane* plane, LayerData* in,
             std::vector<Metadata>& metadatas);
     bool setupMode(DrmAtomicRequest* request, PipelineMetadata& metadata);
@@ -191,6 +194,7 @@ private:
     bool setupWriteback(DrmAtomicRequest* request, PipelineMetadata& metadata);
     void finishWriteback(PipelineMetadata& metadata);
     void updatePipeline(PipelineMetadata& metadata);
+    bool isSecureFrameBuffer(OutputImage* image);
 
     /* unique debug name for systrace */
     std::string mDebugTag;
@@ -206,6 +210,9 @@ private:
 
     /* transform from ui space to screen space */
     const ScreenTransform* mScreenTransform;
+
+    /* record the enable status of the writeback connector */
+    bool mWbActive = false;
 };
 
 } // namespace sunxi

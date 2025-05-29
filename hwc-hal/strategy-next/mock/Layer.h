@@ -41,11 +41,12 @@ public:
     bool compositionChanged() const { return mRequestType != mValidatedType; }
     bool isColorTransformEnable() const { return false; }
     FeatureMask featureMask() const { return mRequest; }
-    static void updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureMask fixed = 0) {}
+    static void updateFeatureMask(const std::shared_ptr<Layer>& layer, FeatureBits fixed = 0) {}
 
-    Layer(hwc2_layer_t id, int zpos, FeatureMask r = 0)
+    Layer(hwc2_layer_t id, int zpos, FeatureBits r = 0)
     {
-        mRequest = r;
+        initFeatureMask(mRequest);
+        mRequest.mask = r;
         mZpos = zpos;
         mId = id;
         mDisplayFrame = hwc_rect_t{0, 0, 1280, 720};
@@ -89,7 +90,7 @@ static inline bool isSkipLayer(const std::shared_ptr<Layer>& layer)
 
 static inline bool isAfbcBuffer(const std::shared_ptr<Layer>& layer)
 {
-    return (layer->mRequest & ePlaneFeatureAFBD) != 0;
+    return (layer->mRequest.mask & ePlaneFeatureAFBD) != 0;
 }
 
 static inline bool isSoildLayer(const std::shared_ptr<Layer>& layer)
