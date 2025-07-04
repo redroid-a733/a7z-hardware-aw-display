@@ -137,7 +137,7 @@ int HdmiCecHal::open(
     cechal->common.module = const_cast<hw_module_t *>(module);
     *device = &cechal->common;
     if (cechal.release() == nullptr) {
-        DLOGE("Failed to release HdmiCecHal ownership");
+        ALOGE("Failed to release HdmiCecHal ownership");
         return -1;
     }
 
