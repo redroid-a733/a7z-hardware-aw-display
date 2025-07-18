@@ -169,6 +169,7 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
 
     if (args.active) {
         int pipelineState = *args.active ? 1 : 0;
+        bool clearPlane = *args.active ? false : true;
 
         if (setupPipeline(request.get(), pipelineState) != true) {
             DLOGE("failed to setup pipeline active state.");
@@ -178,7 +179,7 @@ int DrmPipeline::commit(AtomicCommitArgs& args)
 
         setupPipelineDependency(request.get(), args.composition);
 
-        setupPlane(request.get(), args.composition);
+        setupPlane(request.get(), args.composition, clearPlane);
 
         if (!pipelineState) {
             if (mDrmClient.commit(request.get()) != 0) {
@@ -449,7 +450,7 @@ bool DrmPipeline::setupPlaneState(DrmAtomicRequest* request, LayerData* in)
     return okay;
 }
 
-void DrmPipeline::setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& composition)
+void DrmPipeline::setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& composition, bool clearPlane)
 {
     DTRACE_FUNC();
 
@@ -459,6 +460,10 @@ void DrmPipeline::setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& 
             usedPlaneIds.insert(layerData.planeId);
         }
     }
+
+    // only when active is set to 0, unuse plane should be disable
+    if (!clearPlane)
+        return;
 
     // disable unuse planes
     std::for_each(mCrtc->mPlanes.cbegin(), mCrtc->mPlanes.cend(),
@@ -760,23 +765,22 @@ bool DrmPipeline::resetPipeline(DrmAtomicRequest* request)
 
 bool DrmPipeline::isSecureFrameBuffer(OutputImage* image)
 {
-    private_handle_t* phandle = nullptr;
+    uint64_t usage = 0;
 
     if (image->layer->transform() != HWC2::Transform::None && image->rotBuffer) {
         // rotated layer buffer
-        phandle = (private_handle_t*)image->rotBuffer->buffer;
+        if (image->rotBuffer->buffer && image->rotBuffer->buffer->buffer)
+            usage = image->rotBuffer->buffer->buffer->usage;
     } else if (image->ppBuffer) {
         // postprocess buffer
-        phandle = nullptr;
     } else {
         // layer buffer & soild layer
-        phandle = (private_handle_t*)image->layer->bufferHandle();
+        private_handle_t *phandle = (private_handle_t*)image->layer->bufferHandle();
+        if (phandle)
+            usage = phandle->usage;
     }
 
-    if (!phandle)
-        return false;
-
-    return !!(phandle->usage & GRALLOC_USAGE_PROTECTED);
+    return !!(usage & GRALLOC_USAGE_PROTECTED);
 }
 
 bool DrmPipeline::setupPipelineDependency(DrmAtomicRequest* request, std::vector<LayerData>& composition)

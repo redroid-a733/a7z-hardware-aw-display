@@ -409,7 +409,6 @@ std::shared_ptr<DrmPipeline> DrmClient::getOrCreatePipeline(DrmCrtc* crtc, DrmCo
         DLOGE("%s: Failed to create DrmPipeline for CRTC.%d", __FUNCTION__, id);
         return nullptr;
     }
-    pipeline->update();
 
     mPipelines.emplace(id, std::move(pipeline));
 
@@ -450,6 +449,11 @@ void DrmClient::updatePipelines()
 {
     for (const auto& it : mPipelines) {
         it.second->update();
+    }
+
+    for (const auto& connector : mConnectors) {
+        if (!connector->busy())
+            connector->syncFromHardware(fd());
     }
 }
 

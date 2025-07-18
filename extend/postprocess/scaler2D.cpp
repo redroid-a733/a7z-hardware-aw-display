@@ -13,7 +13,8 @@
  */
 
 #ifdef __ANDROID__
-//#define LOG_TAG "AWScalerChannel2D"
+#define LOG_NDEBUG 0
+#define LOG_TAG "librender"
 #include <log/log.h>
 #define AWLOG ALOGD
 #else
@@ -22,6 +23,7 @@
 
 #include "scaler2D.hpp"
 #include "drm_fourcc.h"
+#include "opencv2/opencv.hpp"
 
 
 #define ALIGN(x, a) (((x) + (a - 1)) & ~(a - 1))
@@ -332,6 +334,11 @@ int Scaler2D::createTexture(EGLint dmaFd, EGLint offset,
     int atti = 0;
     EGLint attribs0[30] = { 0 };
 
+    AWLOG("createTexture offset=%d, width=%d, height=%d\n", offset, width, height);
+    //offset = offset & ~0x3F;
+    //width = width & ~0x3F;
+    //height = height & ~0x1F;
+    //AWLOG("aligned offset=%d, width=%d, height=%d\n", offset, width, height);
     attribs0[atti++] = EGL_WIDTH;
     attribs0[atti++] = width;
     attribs0[atti++] = EGL_HEIGHT;
@@ -444,17 +451,51 @@ int Scaler2D::setFBO(EGLint dmaFd, EGLint offset,
     return 0;
 }
 
+int Scaler2D::setTexFbo(int fdIn, int fdOut, RenderData& data) {
+    if (setTexture(fdIn, data.texOffset, data.texWidth, data.texHeight, data.texFormat) < 0) {
+        AWLOG("setTexture failed\n");
+        return -1;
+    }
+
+    if (setFBO(fdOut, data.fboOffset, data.fboWidth, data.fboHeight, data.fboFormat) < 0) {
+        AWLOG("setFBO failed\n");
+        return -1;
+    }
+    return 0;
+}
+
+static inline void* map_dmabuf(int fd, int size)
+{
+    void* vaddr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (vaddr == MAP_FAILED) {
+        ALOGE("mmap failed: %s", strerror(errno));
+        return NULL;
+    }
+    return vaddr;
+}
+
+static inline void unmap_dmabuf(void* vaddr, int size)
+{
+    munmap(vaddr, size);
+}
+
 void Scaler2D::destroyFBO(const struct FBO *fbo)
 {
     glDeleteFramebuffers(1, &fbo->id);
     destroyTexture(&fbo->tex);
 }
 
-int Scaler2D::plannerYUVChannelRenderPass(GLuint tex, GLuint fbo,
-                                          unsigned int texWidth, unsigned int texHeight,
-                                          unsigned int fboWidth, unsigned int fboHeight,
-                                          Rect& crop, Rect& dst)
+int Scaler2D::plannerYUVChannelRenderPass(const RenderData& data)
 {
+    GLuint tex = data.texId;
+    GLuint fbo = data.fboId;
+    unsigned int texWidth = data.texWidth;
+    unsigned int texHeight = data.texHeight;
+    unsigned int fboWidth = data.fboWidth;
+    unsigned int fboHeight = data.fboHeight;
+    Rect crop = data.texCrop;
+    Rect dst = data.fboCrop;
+
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 
     glViewport(0,  0, fboWidth, fboHeight);
@@ -531,21 +572,8 @@ int Scaler2D::plannerYUVChannelRenderPass(GLuint tex, GLuint fbo,
     return 0;
 }
 
-// int Scaler2D::renderPlannerYUVChannel(GraphicBuffer *gbIn, GraphicBuffer *gbOut,
-//                                       unsigned int align, unsigned int channelMask)
-// {
-//     ANativeWindowBuffer *wbTex = gbIn->getNativeBuffer();
-//     const native_handle_t* inHandle = wbTex->handle;
-
-//     ANativeWindowBuffer *wbFbo = gbOut->getNativeBuffer();
-//     const native_handle_t* outHandle = wbFbo->handle;
-
-//     return renderPlannerYUVChannel(inHandle->data[0], ALIGN(wbTex->width, align), ALIGN(wbTex->height, align), wbTex->format,
-//             outHandle->data[0], ALIGN(wbFbo->width, align), ALIGN(wbFbo->height, align), wbFbo->format, channelMask);
-// }
-
 int Scaler2D::renderPlannerYUVChannel(int fdIn, int inWidth, int inHeight, int srcFormat,
-        int fdOut, int outWidth, int outHeight, int dstFormat, 
+        int fdOut, int outWidth, int outHeight, int dstFormat,
         int left, int top, int right, int bottom, int outW, int outH,
         unsigned int channelMask)
 {
@@ -579,227 +607,181 @@ int Scaler2D::renderPlannerYUVChannel(int fdIn, int inWidth, int inHeight, int s
             fdIn, inWidth, inHeight, srcFormat, fdOut, outWidth, outHeight, dstFormat,
             left, top, right, bottom, outW, outH, channelMask);
 
-    EGLint texYWidth = 0, texYHeight = 0, texYOffset = 0;
-    EGLint texUWidth = 0, texUHeight = 0, texUOffset = 0;
-    EGLint texVWidth = 0, texVHeight = 0, texVOffset = 0;
-    EGLint texUVWidth = 0, texUVHeight = 0, texUVOffset = 0;
-
     Rect crop(left, top, right, bottom);
     Rect dst(0, 0, outW, outH);
-    Rect texYCrop(0, 0, 0, 0);
-    Rect texUCrop(0, 0, 0, 0);
-    Rect texVCrop(0, 0, 0, 0);
-    Rect texUVCrop(0, 0, 0, 0);
+    Rect uvCrop(left / 2, top / 2, right / 2, bottom / 2);
+    Rect uvDst(0, 0, outW / 2, outH / 2);
+    RenderData yData = {
+        .texId = 0,
+        .texOffset = 0,
+        .texWidth = inWidth,
+        .texHeight = inHeight,
+        .texFormat = DRM_FORMAT_R8,
+        .texCrop = crop,
+        .fboId = 0,
+        .fboOffset = 0,
+        .fboWidth = outWidth,
+        .fboHeight = outHeight,
+        .fboFormat = DRM_FORMAT_R8,
+        .fboCrop = dst
+    };
+    RenderData uData = {
+        .texId = 0,
+        .texOffset = inWidth * inHeight,
+        .texWidth = inWidth / 2,
+        .texHeight = inHeight / 2,
+        .texFormat = DRM_FORMAT_R8,
+        .texCrop = uvCrop,
+        .fboId = 0,
+        .fboOffset = outWidth * outHeight,
+        .fboWidth = outWidth / 2,
+        .fboHeight = outHeight / 2,
+        .fboFormat = DRM_FORMAT_R8,
+        .fboCrop = uvDst
+    };
+    RenderData vData = {
+        .texId = 0,
+        .texOffset = inWidth * inHeight * 5 / 4,
+        .texWidth = inWidth / 2,
+        .texHeight = inHeight / 2,
+        .texFormat = DRM_FORMAT_R8,
+        .texCrop = uvCrop,
+        .fboId = 0,
+        .fboOffset = outWidth * outHeight * 5 / 4,
+        .fboWidth = outWidth / 2,
+        .fboHeight = outHeight / 2,
+        .fboFormat = DRM_FORMAT_R8,
+        .fboCrop = uvDst
+    };
+    RenderData uvData = {
+        .texId = 0,
+        .texOffset = inWidth * inHeight,
+        .texWidth = inWidth / 2,
+        .texHeight = inHeight / 2,
+        .texFormat = DRM_FORMAT_GR88,
+        .texCrop = uvCrop,
+        .fboId = 0,
+        .fboOffset = outWidth * outHeight,
+        .fboWidth = outWidth / 2,
+        .fboHeight = outHeight / 2,
+        .fboFormat = DRM_FORMAT_GR88,
+        .fboCrop = uvDst
+    };
 
-    switch(srcFormat) {
-    case HAL_PIXEL_FORMAT_YV12:
-        texYWidth = inWidth;
-        texYHeight = inHeight;
-        texYOffset = 0;
-        texYCrop = crop;
-
-        texUWidth = inWidth / 2;
-        texUHeight = inHeight / 2;
-        texUOffset = inWidth * inHeight;
-        texUCrop.left   = crop.left   / 2;
-        texUCrop.top    = crop.top    / 2;
-        texUCrop.right  = crop.right  / 2;
-        texUCrop.bottom = crop.bottom / 2;
-
-        texVWidth = inWidth / 2;
-        texVHeight = inHeight / 2;
-        texVOffset = texUOffset + texUWidth * texUHeight;
-        texVCrop.left   = crop.left   / 2;
-        texVCrop.top    = crop.top    / 2;
-        texVCrop.right  = crop.right  / 2;
-        texVCrop.bottom = crop.bottom / 2;
-
-        break;
-    case HAL_PIXEL_FORMAT_YCRCB_420_SP:
-    case HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED:
-        texYWidth = inWidth;
-        texYHeight = inHeight;
-        texYOffset = 0;
-        texYCrop = crop;
-
-        texUVWidth = inWidth / 2;
-        texUVHeight = inHeight / 2;
-        texUVOffset = inWidth * inHeight;
-        texUVCrop.left   = crop.left   / 2;
-        texUVCrop.top    = crop.top    / 2;
-        texUVCrop.right  = crop.right  / 2;
-        texUVCrop.bottom = crop.bottom / 2;
-
-        break;
-    default:
-        AWLOG("Unsupport hal pixel format:0x%x\n", srcFormat);
-        return -1;
-    }
-
-    EGLint fboYWidth = 0, fboYHeight = 0, fboYOffset = 0;
-    EGLint fboUWidth = 0, fboUHeight = 0, fboUOffset = 0;
-    EGLint fboVWidth = 0, fboVHeight = 0, fboVOffset = 0;
-    EGLint fboUVWidth = 0, fboUVHeight = 0, fboUVOffset = 0;
-    Rect fboYDst(0, 0, 0, 0);
-    Rect fboUDst(0, 0, 0, 0);
-    Rect fboVDst(0, 0, 0, 0);
-    Rect fboUVDst(0, 0, 0, 0);
-    switch(dstFormat) {
-    case HAL_PIXEL_FORMAT_YV12:
-        fboYWidth = outWidth;
-        fboYHeight = outHeight;
-        fboYOffset = 0;
-        fboYDst = dst;
-
-        fboUWidth = outWidth / 2;
-        fboUHeight = outHeight / 2;
-        fboUOffset = outWidth * outHeight;
-        fboUDst.left   = dst.left   / 2;
-        fboUDst.top    = dst.top    / 2;
-        fboUDst.right  = dst.right  / 2;
-        fboUDst.bottom = dst.bottom / 2;
-
-        fboVWidth = outWidth / 2;
-        fboVHeight = outHeight / 2;
-        fboVOffset = fboUOffset + fboUWidth * fboUHeight;
-        fboVDst.left   = dst.left   / 2;
-        fboVDst.top    = dst.top    / 2;
-        fboVDst.right  = dst.right  / 2;
-        fboVDst.bottom = dst.bottom / 2;
-
-        break;
-    case HAL_PIXEL_FORMAT_YCRCB_420_SP:
-    case HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED:
-        fboYWidth = outWidth;
-        fboYHeight = outHeight;
-        fboYOffset = 0;
-        fboYDst = dst;
-
-        fboUVWidth = outWidth / 2;
-        fboUVHeight = outHeight / 2;
-        fboUVOffset = outWidth * outHeight;
-        fboUVDst.left   = dst.left   / 2;
-        fboUVDst.top    = dst.top    / 2;
-        fboUVDst.right  = dst.right  / 2;
-        fboUVDst.bottom = dst.bottom / 2;
-        break;
-
-    default:
-        AWLOG("Unsupport hal pixel format:0x%x\n", dstFormat);
-        return -1;
-    }
-
-
-
+    unsigned int num = 0;
+    mGpuDatas.clear();
+    mCpuDatas.clear();
     /* (1)Set texture and fbo for each channel.
      *    One Channel is reponsible to one texture and one fbo
      */
     if (channelMask & COLOR_CHANNEL_Y) {
-        if (setTexture(fdIn, texYOffset,
-                       texYWidth, texYHeight,
-                       DRM_FORMAT_R8) < 0) {
-            AWLOG("setTexture Y failed\n");
-            return -1;
-        }
-
-        if (setFBO(fdOut, fboYOffset,
-                   fboYWidth, fboYHeight,
-                   DRM_FORMAT_R8) < 0) {
-            AWLOG("setFBO Y failed\n");
-            return -1;
+        if ((yData.texWidth & 63) == 0) {
+            if (setTexFbo(fdIn, fdOut, yData) < 0) {
+                AWLOG("setTexFbo y failed\n");
+                return -1;
+            } else {
+                yData.texId = mTex[num].id;
+                yData.fboId = mFbo[num].id;
+                num++;
+                mGpuDatas.push_back(yData);
+            }
+        } else {
+            AWLOG("use CPU render y\n");
+            mCpuDatas.push_back(yData);
         }
     }
 
     if (channelMask & COLOR_CHANNEL_U) {
-        if (setTexture(fdIn, texUOffset,
-                       texUWidth, texUHeight,
-                       DRM_FORMAT_R8) < 0) {
-            AWLOG("setTexture U failed\n");
-            return -1;
-        }
-
-        if (setFBO(fdOut, fboUOffset,
-                   fboUWidth, fboUHeight,
-                   DRM_FORMAT_R8) < 0) {
-            AWLOG("setFBO U failed\n");
-            return -1;
+        if ((uData.texWidth & 63) == 0) {
+            if (setTexFbo(fdIn, fdOut, uData) < 0) {
+                AWLOG("setTexFbo u failed\n");
+                return -1;
+            } else {
+                uData.texId = mTex[num].id;
+                uData.fboId = mFbo[num].id;
+                num++;
+                mGpuDatas.push_back(uData);
+            }
+        } else {
+            AWLOG("use CPU render u\n");
+            mCpuDatas.push_back(uData);
         }
     }
 
     if (channelMask & COLOR_CHANNEL_V) {
-        if (setTexture(fdIn, texVOffset,
-                       texVWidth, texVHeight,
-                       DRM_FORMAT_R8) < 0) {
-            AWLOG("setTexture V failed\n");
-            return -1;
-        }
-
-        if (setFBO(fdOut, fboVOffset,
-                   fboVWidth, fboVHeight,
-                   DRM_FORMAT_R8) < 0) {
-            AWLOG("setFBO V failed\n");
-            return -1;
+        if ((vData.texWidth & 63) == 0) {
+            if (setTexFbo(fdIn, fdOut, vData) < 0) {
+                AWLOG("setTexFbo v failed\n");
+                return -1;
+            } else {
+                vData.texId = mTex[num].id;
+                vData.fboId = mFbo[num].id;
+                num++;
+                mGpuDatas.push_back(vData);
+            }
+        } else {
+            AWLOG("use CPU render v\n");
+            mCpuDatas.push_back(vData);
         }
     }
 
     if (channelMask & COLOR_CHANNEL_UV) {
-        if (setTexture(fdIn, texUVOffset,
-                       texUVWidth, texUVHeight,
-                       DRM_FORMAT_GR88) < 0) {
-            AWLOG("setTexture UV failed\n");
-            return -1;
-        }
-
-        if (setFBO(fdOut, fboUVOffset,
-                   fboUVWidth, fboUVHeight,
-                   DRM_FORMAT_GR88) < 0) {
-            AWLOG("setFBO UV failed\n");
-            return -1;
+        if ((uvData.texWidth & 63) == 0) {
+            if (setTexFbo(fdIn, fdOut, uvData) < 0) {
+                AWLOG("setTexFbo uv failed\n");
+                return -1;
+            } else {
+                uvData.texId = mTex[num].id;
+                uvData.fboId = mFbo[num].id;
+                num++;
+                mGpuDatas.push_back(uvData);
+            }
+        } else {
+            AWLOG("use CPU render uv\n");
+            mCpuDatas.push_back(uvData);
         }
     }
 
     /*(2)Do render pass for each channel*/
-    unsigned int index = 0;
-    if (channelMask & COLOR_CHANNEL_Y) { //renderpass for Y
-        if (plannerYUVChannelRenderPass(mTex[index].id, mFbo[index].id,
-                texYWidth, texYHeight,
-                fboYWidth, fboYHeight, texYCrop, fboYDst) < 0) {
-            AWLOG("plannerYUVChannelRenderPass Y failed\n");
+    for (const auto &data : mGpuDatas) {
+        if (plannerYUVChannelRenderPass(data) < 0) {
+            AWLOG("plannerYUVChannelRenderPass %d failed\n", data.texOffset);
             return -1;
         }
-        ++index;
-    }
-    if (channelMask & COLOR_CHANNEL_U) { //renderpass for U
-        if (plannerYUVChannelRenderPass(mTex[index].id, mFbo[index].id,
-                texUWidth, texUHeight,
-                fboUWidth, fboUHeight, texUCrop, fboUDst) < 0) {
-            AWLOG("plannerYUVChannelRenderPass U failed\n");
-            return -1;
-        }
-        ++index;
-    }
-    if (channelMask & COLOR_CHANNEL_V) { //renderpass for V
-        if (plannerYUVChannelRenderPass(mTex[index].id, mFbo[index].id,
-                texVWidth, texVHeight,
-                fboVWidth, fboVHeight, texVCrop, fboVDst) < 0) {
-            AWLOG("plannerYUVChannelRenderPass V failed\n");
-            return -1;
-        }
-        ++index;
-    }
-    if (channelMask & COLOR_CHANNEL_UV) { //renderpass for UV
-        if (plannerYUVChannelRenderPass(mTex[index].id, mFbo[index].id,
-                texUVWidth, texUVHeight,
-                fboUVWidth, fboUVHeight, texUVCrop, fboUVDst) < 0) {
-            AWLOG("plannerYUVChannelRenderPass UV failed\n");
-            return -1;
-        }
-        ++index;
     }
 
     /*(3)Flush to render and wait for finishment*/
     glFlush(); //must flush or rendering can't be started
     glFinish();
+
+    if (!mCpuDatas.empty()) {
+        int inSize = (inWidth * inHeight * 3) >> 1;
+        int outSize = (outWidth * outHeight * 3) >> 1;
+        unsigned char* inBuf = (unsigned char*) map_dmabuf(fdIn, inSize);
+        unsigned char* outBuf = (unsigned char*) map_dmabuf(fdOut, outSize);
+        for (const auto &data : mCpuDatas) {
+            AWLOG("cv::resize offset(%d %dx%d) (%d %d %d %d) -> offset(%d %dx%d) (%d %d %d %d)\n",
+                  data.texOffset, data.texWidth, data.texHeight,
+                  data.texCrop.left, data.texCrop.top, data.texCrop.right, data.texCrop.bottom,
+                  data.fboOffset, data.fboWidth, data.fboHeight,
+                  data.fboCrop.left, data.fboCrop.top, data.fboCrop.right, data.fboCrop.bottom);
+            cv::Mat src(data.texHeight, data.texWidth, CV_8UC1, inBuf + data.texOffset);
+            cv::Mat dst(data.fboHeight, data.fboWidth, CV_8UC1, outBuf + data.fboOffset);
+            cv::Size newSize(data.fboWidth, data.fboHeight);
+            if (data.texCrop.width() != data.texWidth || data.texCrop.height() != data.texHeight) {
+                src = src(cv::Rect(data.texCrop.left, data.texCrop.top, data.texCrop.width(), data.texCrop.height()));
+            }
+            if (data.fboCrop.width() != data.fboWidth || data.fboCrop.height() != data.fboHeight) {
+                dst = dst(cv::Rect(data.fboCrop.left, data.fboCrop.top, data.fboCrop.width(), data.fboCrop.height()));
+            }
+            cv::resize(src, dst, newSize, 0, 0, cv::INTER_CUBIC); // cv::INTER_LINEAR
+        }
+        unmap_dmabuf(inBuf, inSize);
+        unmap_dmabuf(outBuf, outSize);
+    }
+
+    mGpuDatas.clear();
+    mCpuDatas.clear();
 
     if (checkGlErrorState()) {
         AWLOG("glfinish error\n");

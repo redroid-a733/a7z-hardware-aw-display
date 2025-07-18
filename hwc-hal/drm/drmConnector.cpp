@@ -112,6 +112,7 @@ int DrmConnector::syncFromHardware(::android::base::borrowed_fd drmFd)
         bool found = false;
         for (auto iter = mModes.begin(); iter != mModes.end();) {
             if ((*iter)->equal(drmConnector->modes[i])) {
+                DLOGI("  mode[%02d]: %s", (*iter)->getBlobId(), (*iter)->toString().c_str());
                 newmodes.push_back(std::move(*iter));
                 iter = mModes.erase(iter);
                 found = true;

@@ -1595,6 +1595,81 @@ TEST_F(StrategyNextTest, NotMergeLayerWithHardwareLimits)
     mPlanner->dump(str);
 }
 
+
+TEST_F(StrategyNextTest, testFramebufferAssignFailedWithScaleAndSplit)
+{
+    PlanningResult output;
+    auto layer = createLayer(0, ePlaneFeatureAFBD, HardwareLimits{0, 4096, 4096, 0});
+    layer->mSourceCrop = {0, 0, 4096, 2048};
+
+    mContext.FramebufferTarget->mRequest.mask = ePlaneFeatureAFBD;
+    mContext.FramebufferTarget->mDisplayFrame = {0, 0, 4096, 2048};
+    mContext.FramebufferTarget->mSourceCrop   = {0, 0, 4096, 2048};
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAFBD, HardwareLimits{2048, 2048, 0, 0});
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAFBD, HardwareLimits{2048, 2048, 0, 0});
+
+    auto transform = new ScreenTransform();
+    transform->setScreenSize(1920, 1080);
+    transform->update();
+    mConstraint.ScreenTransformMatrix = transform;
+    mConstraint.SharedScaler = true;
+
+    mContext.InputLayers.insert(layer);
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 0);
+
+    std::string str;
+    mPlanner->dump(str);
+    printf("\n%s\n", str.c_str());
+}
+
+TEST_F(StrategyNextTest, testFramebufferAssignSuccessWithSplit)
+{
+    PlanningResult output;
+    auto layer = createLayer(0, ePlaneFeatureTFBD, HardwareLimits{0, 4096, 4096, 0});
+    layer->mSourceCrop = {0, 0, 4096, 2048};
+
+    mContext.FramebufferTarget->mRequest.mask = ePlaneFeatureAFBD;
+    mContext.FramebufferTarget->mDisplayFrame = {0, 0, 4096, 2048};
+    mContext.FramebufferTarget->mSourceCrop   = {0, 0, 4096, 2048};
+    mConstraint.HardwarePlanes.emplace_back(0, ePlaneFeatureAFBD, HardwareLimits{2048, 2048, 0, 0});
+    mConstraint.HardwarePlanes.emplace_back(1, ePlaneFeatureAFBD, HardwareLimits{2048, 2048, 0, 0});
+
+    auto transform = new ScreenTransform();
+    transform->setScreenSize(1920, 1080);
+    transform->update();
+    mConstraint.ScreenTransformMatrix = transform;
+    mConstraint.SharedScaler = false;
+
+    mContext.InputLayers.insert(layer);
+
+    mPlanner->setStrategy(eHardwareFirst);
+    mPlanner->advanceFrame(mConstraint, &mContext, &output);
+    mPlanner->postCommit();
+    EXPECT_EQ(output.PlaneDatas.size(), 2);
+
+    // layer should split into 2 planes
+    if (output.PlaneDatas.size() == 2) {
+        EXPECT_EQ(output.PlaneDatas[0]->Id, 0);
+        EXPECT_EQ(output.PlaneDatas[0]->InputLayers[0]->id(), mContext.FramebufferTarget->id());
+        EXPECT_EQ(output.PlaneDatas[0]->SplitMode, SPLIT_LEFT_HALF);
+        EXPECT_EQ(output.PlaneDatas[1]->Id, 1);
+        EXPECT_EQ(output.PlaneDatas[1]->InputLayers[0]->id(), mContext.FramebufferTarget->id());
+        EXPECT_EQ(output.PlaneDatas[1]->SplitMode, SPLIT_RIGHT_HALF);
+    } else {
+        ASSERT_TRUE(false);
+    }
+    EXPECT_EQ(layer->compositionFromValidated(), HWC2::Composition::Client);
+    EXPECT_EQ(mContext.FramebufferTarget->compositionFromValidated(), HWC2::Composition::Device);
+
+    std::string str;
+    mPlanner->dump(str);
+    printf("\n%s\n", str.c_str());
+}
+
 } // namespace sunxi
 
 int main(int argc, char** argv)

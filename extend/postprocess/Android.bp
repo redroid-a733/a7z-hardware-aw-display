@@ -45,6 +45,8 @@ aisr_cc_defaults {
                     "libpower_aidl_client_ndk",
                     "libEGL",
                     "libGLESv2",
+                    "libpostprocess-scaler",
+                    "libaw_opencl_helper",
                 ],
                 cflags: ["-DSUPPORT_AISR=1"],
             },
@@ -67,7 +69,6 @@ aisr_cc_defaults {
                     "postprocess-sr.cpp",
                     "AwsrWrapper.cpp",
                     "G2dWrapper.cpp",
-                    "scaler2D.cpp",
                 ],
             },
             false: {
@@ -76,6 +77,28 @@ aisr_cc_defaults {
             },
         },
     },
+}
+
+cc_library {
+    name: "libpostprocess-scaler",
+    srcs: [
+        "scaler2D.cpp",
+    ],
+    static_libs: [
+        "libopencv",
+    ],
+    shared_libs: [
+        "liblog",
+        "libEGL",
+        "libGLESv2",
+        "libui",
+    ],
+    cflags: [
+        "-fexceptions",
+    ],
+    rtti: true,
+    export_include_dirs: [ "." ],
+    vendor: true,
 }
 
 cc_library_static {

@@ -331,11 +331,6 @@ int StrategyHardwareFirst::initAssignment(
     // Assume only one scaler available in shared scaler mode
     mScalerAvailable = constraint.SharedScaler ? 1 : constraint.HardwarePlanes.size();
 
-    // split detect function for HungarianMatch reserve plane
-    SplitDetectFunction splitdetect = [&](const FeatureMask& reqfet) {
-        return shouldSplitLayer(constraint, reqfet);
-    };
-
     if (mNeedClientTarget) {
         auto id = context->FramebufferTarget->id();
         if (mReservedPlanes.count(id) == 0) {
@@ -345,6 +340,14 @@ int StrategyHardwareFirst::initAssignment(
             updateHardwareLimits(feature, context->FramebufferTarget, scalerRequired(zoom));
             DLOGD_IF(kTagStrategy, "layer zoom.x=%f zoom.y=%f", zoom.x, zoom.y);
             DLOGD_IF(kTagStrategy, "plane line buffer request maxRgbWidth=%d maxYuvWidth=%d compressedBufferStride=%d", feature.limit.maxRgbWidth, feature.limit.maxYuvWidth, feature.limit.compressedBufferStride);
+
+            // split detect function for HungarianMatch reserve plane
+            bool needScale = scalerRequired(zoom);
+            SplitDetectFunction splitdetect = [&](const FeatureMask& reqfet) {
+                if (needScale && mScalerAvailable < 2)
+                    return false;
+                return shouldSplitLayer(constraint, reqfet);
+            };
             DLOGD_IF(kTagStrategy, "shouldSplitLayer=%d", splitdetect(feature));
 
             auto info = mHungarianAlgo.reservePlane(feature, splitdetect);
@@ -356,7 +359,7 @@ int StrategyHardwareFirst::initAssignment(
 
                 if (constraint.SharedScaler) {
                     if (scalerRequired(zoom)) {
-                        mScalerAvailable -= 1;
+                        mScalerAvailable -= (info->split ? 2 : 1);
                         DLOGD_IF(kTagStrategy, "reserved SCALER for client target");
                     }
                 }
@@ -414,9 +417,15 @@ int StrategyHardwareFirst::initAssignment(
                     }
                     scalerNeed = scalerRequired(zoom) ? 1 : 0;
                 }
-                auto info = mHungarianAlgo.reservePlane(layer->featureMask(), splitdetect);
+                auto info =
+                        mHungarianAlgo.reservePlane(layer->featureMask(),
+                                                    [&](const FeatureMask& reqfet) {
+                                                        if (scalerNeed && mScalerAvailable < 2)
+                                                            return false;
+                                                        return shouldSplitLayer(constraint, reqfet);
+                                                    });
                 if (info) {
-                    mScalerAvailable -= scalerNeed;
+                    mScalerAvailable -= (info->split ? 2 : 1);
                     mReservedPlanes.emplace(layer->id(), *info);
                     DLOGD_IF(kTagStrategy, "reserved plane: layer %" PRId64 " L=%d R=%d", layer->id(), info->LHalfPlaneId, info->RHalfPlaneId);
                 }
@@ -716,7 +725,8 @@ StrategyHardwareFirst::dispatchToNewPlane(
     // can split layer into two planes ?
     // 1. we will not split layer in shared scaler mode
     // 2. we will not split layer when layer without scale required
-    if (!constraint.SharedScaler && layerSplit(constraint, layer, newplane.get())) {
+    if ((!constraint.SharedScaler || isReserveSplitPlanes(reservePlanes)) &&
+        layerSplit(constraint, layer, newplane.get())) {
         DLOGD_IF(kTagStrategy, "split plane[L] line buffer request maxRgbWidth=%d maxYuvWidth=%d",
                 newplane->mNode.request.limit.maxRgbWidth,
                 newplane->mNode.request.limit.maxYuvWidth);

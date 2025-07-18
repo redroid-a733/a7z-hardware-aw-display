@@ -15,6 +15,11 @@ G2dWrapper::G2dWrapper(int device) {
         if (mScaler == nullptr) {
             mScaler = new Scaler2D();
         }
+    } else if (mDevice == 2) {
+        if (clContext == nullptr) {
+            clContext = aw_create_opencl_context();
+            aw_create_opencl_upsample_program(clContext);
+        }
     } else {
         if ((mG2dFd = open("/dev/g2d", O_RDWR)) == -1) {
             ALOGE("open g2d device fail!\n");
@@ -27,6 +32,12 @@ G2dWrapper::~G2dWrapper() {
         if (mScaler) {
             delete mScaler;
             mScaler = nullptr;
+        }
+    } else if (mDevice == 2) {
+        if (clContext) {
+            aw_destroy_opencl_upsample_program(clContext);
+            aw_destroy_opencl_context(clContext);
+            clContext = nullptr;
         }
     } else {
         if (mG2dFd > 0) {
@@ -86,6 +97,7 @@ int G2dWrapper::demo(const PostProcess::Input& in, ANativeWindowBuffer* outBuf) 
     if (inWidth <= 0) inWidth = 1;
     inWidth += padding;
     ALOGV("g2d scale (%dx%d -> %dx%d).\n", src_width, src_height, dst_width, dst_height);
+    ALOGV("align (%dx%d -> %dx%d).\n", src_width_align, src_height_align, dst_width_align, dst_height_align);
 
     int x = dst_width * inWidth / src_width;
     int size = (dst_width_align * dst_height_align * 3) >> 1;
@@ -163,6 +175,7 @@ int G2dWrapper::demo2(const PostProcess::Input& in, ANativeWindowBuffer* outBuf)
 
     int inWidth = src_width / 2; // every interval change ont pixel
     ALOGV("g2d scale (%dx%d -> %dx%d).\n", src_width, src_height, dst_width, dst_height);
+    ALOGV("align (%dx%d -> %dx%d).\n", src_width_align, src_height_align, dst_width_align, dst_height_align);
 
     if (mDevice == 1) {
         if (mScaler) {
@@ -217,10 +230,35 @@ int G2dWrapper::scaleUv(const PostProcess::Input& in, ANativeWindowBuffer* outBu
             ALOGE("GPU scaler not initialize\n");
             return -1;
         }
+    } else if (mDevice == 2) {
+        if (clContext) {
+            ALOGV("Run device %d begin\n", mDevice);
+            unsigned int in_size = (in.width * in.height * 3) >> 1;
+            unsigned int out_size = (outBuf->stride * outBuf->height * 3) >> 1;
+            int scale = outBuf->width / width(in.crop);
+            Aw_Opencl_Buffer *clInBuf = aw_create_opencl_buffer(clContext, fd_in, in_size);
+            Aw_Opencl_Buffer *clOutBuf = aw_create_opencl_buffer(clContext, fd_out, out_size);
+            aw_run_opencl_upsample(clContext, clInBuf, in.width * in.height, in.width / 2,
+                    clOutBuf, outBuf->stride * outBuf->height, outBuf->stride / 2,
+                    width(in.crop) / 2, height(in.crop) / 2, scale);
+            aw_run_opencl_upsample(clContext, clInBuf, in.width * in.height * 5 / 4, in.width / 2,
+                    clOutBuf, outBuf->stride * outBuf->height * 5 / 4, outBuf->stride / 2,
+                    width(in.crop) / 2, height(in.crop) / 2, scale);
+            aw_run_opencl_upsample_finish(clContext);
+            aw_destroy_opencl_buffer(clInBuf);
+            aw_destroy_opencl_buffer(clOutBuf);
+            ALOGV("Run device %d end\n", mDevice);
+            return 0;
+        } else {
+            ALOGE("Device %d not initialize\n", mDevice);
+            return -1;
+        }
+    } else {
+        if (mG2dFd == -1) {
+            return -1;
+        }
     }
-    if (mG2dFd == -1) {
-        return -1;
-    }
+
     int src_width = width(in.crop) >> 1;
     int src_height = height(in.crop) >> 1;
     int src_width_align = in.width >> 1;
@@ -231,6 +269,7 @@ int G2dWrapper::scaleUv(const PostProcess::Input& in, ANativeWindowBuffer* outBu
     int dst_height_align = outBuf->height >> 1;
 
     ALOGV("g2d scale (%dx%d -> %dx%d).\n", src_width, src_height, dst_width, dst_height);
+    ALOGV("align (%dx%d -> %dx%d).\n", src_width_align, src_height_align, dst_width_align, dst_height_align);
     g2d_blt_h blit;
     memset(&blit, 0, sizeof(g2d_blt_h));
     blit.flag_h = G2D_BLT_NONE_H;

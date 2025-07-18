@@ -76,7 +76,7 @@ int PostProcessSR::initialize()
         }
     }
     mG2dWrapper = new G2dWrapper(property_get_int32(CONFIG_SCALER_DEVICE_PROP, 0));
-    mThreadPool = new ThreadPool(2);
+    mThreadPool = new ThreadPool(1);
     return 0;
 }
 
@@ -176,6 +176,7 @@ bool PostProcessSR::capable(const Input& in, Output& out)
     if (in.format == HAL_PIXEL_FORMAT_YV12 && !isProtectedBuffer(in.source) && !c2sr) {
         int scale = checkAisrRatio(in);
         ALOGD("checkAisrRatio scale %d\n", scale);
+        mAwsrWrapper = nullptr;
         if (scale == 4) {
             if (mAwsrWrapperX4 && mAwsrWrapperX4->isSupport(in.width, in.height)) {
                 mAwsrWrapper = mAwsrWrapperX4;
@@ -197,9 +198,10 @@ bool PostProcessSR::capable(const Input& in, Output& out)
                 scale--;
             }
         }
-        if (scale < 2 || scale > 4) {
-            ALOGD("Not support scale %d\n", scale);
-            mAwsrWrapper = nullptr;
+        if (mAwsrWrapper == nullptr) {
+            ALOGI("Not support scale %d\n", scale);
+        } else {
+            ALOGD("Using scale %d\n", scale);
         }
         if (mAwsrWrapper) {
             int inW = width(in.crop);

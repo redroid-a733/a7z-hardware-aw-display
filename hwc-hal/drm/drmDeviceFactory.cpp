@@ -101,7 +101,6 @@ int DrmDeviceFactory::bringupDevices()
 void DrmDeviceFactory::onHotplug(uint64_t timestamp_us)
 {
     DLOGI("timestamp_us=%" PRIu64, timestamp_us);
-    mMaster->updatePipelines();
     scheduleDisplayUpdate();
 }
 
@@ -296,6 +295,8 @@ int DrmDeviceFactory::updateDisplays2()
         DLOGW("The hotplug state is unstable, skip hotplug process!");
         return 0;
     }
+
+    mMaster->updatePipelines();
 
     std::vector<DrmClient::PipelineMapping> mapping;
     mMaster->remapPipelines(mapping);

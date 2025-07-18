@@ -182,7 +182,7 @@ private:
     bool setupOverlayProperties(DrmAtomicRequest* request, DrmPlane* plane, LayerData* in,
             std::vector<Metadata>& metadatas);
     bool setupMode(DrmAtomicRequest* request, PipelineMetadata& metadata);
-    void setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& composition);
+    void setupPlane(DrmAtomicRequest* request, std::vector<LayerData>& composition, bool clearPlane = true);
     bool setupPixelFormat(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupDynamicRange(DrmAtomicRequest* request, PipelineMetadata& metadata);
     bool setupEnhanceDemo(DrmAtomicRequest* request, PipelineMetadata& metadata);

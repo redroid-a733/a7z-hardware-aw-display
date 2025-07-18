@@ -22,6 +22,7 @@
 #include <unordered_map>
 #include <utils/RefBase.h>
 #include <postprocess/postprocess.h>
+#include <aw_opencl_helper.h>
 #include "scaler2D.hpp"
 
 namespace sunxi {
@@ -39,6 +40,7 @@ private:
     int mDevice = 0;
     int mG2dFd = -1;
     Scaler2D *mScaler = nullptr;
+    Aw_Opencl_Context *clContext = nullptr;
 };
 
 } // namespace sunxi

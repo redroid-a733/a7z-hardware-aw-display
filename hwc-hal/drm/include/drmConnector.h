@@ -100,11 +100,12 @@ public:
     // retrieve connection from underlay driver
     void retrieveConnectionFromDriver(::android::base::borrowed_fd drmFd);
 
+    int syncFromHardware(::android::base::borrowed_fd drmFd);
+
     friend class DrmPipeline;
 private:
     DrmConnector(::android::base::borrowed_fd drmFd_, uint32_t id)
         : drmFd(dup(drmFd_.get())), mId(id) { }
-    int syncFromHardware(::android::base::borrowed_fd drmFd);
 
     friend class DrmPlane;
 

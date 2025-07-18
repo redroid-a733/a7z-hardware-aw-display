@@ -37,8 +37,6 @@ public:
     Scaler2D();
     ~Scaler2D();
 
-    // int renderPlannerYUVChannel(GraphicBuffer *gbIn, GraphicBuffer *gbOut,
-    //                             unsigned int align, unsigned int channelMask);
     int renderPlannerYUVChannel(int fdIn, int inWidth, int inHeight, int srcFormat,
                                 int fdOut, int outWidth, int outHeight, int dstFormat,
                                 int left, int top, int right, int bottom, int outW, int outH,
@@ -74,6 +72,23 @@ private:
     };
     std::vector<FBO> mFbo;
 
+    struct RenderData {
+        GLuint texId;
+        EGLint texOffset;
+        EGLint texWidth;
+        EGLint texHeight;
+        EGLint texFormat;
+        Rect texCrop;
+        GLuint fboId;
+        EGLint fboOffset;
+        EGLint fboWidth;
+        EGLint fboHeight;
+        EGLint fboFormat;
+        Rect fboCrop;
+    };
+    std::vector<RenderData> mGpuDatas;
+    std::vector<RenderData> mCpuDatas;
+
     int initEGL(void);
     void destroyEGL(void);
 
@@ -90,12 +105,10 @@ private:
 
     int setFBO(EGLint dmaFd, EGLint offset,
                EGLint width, EGLint height, EGLint format);
+    int setTexFbo(int fdIn, int fdOut, RenderData& data);
     void destroyFBO(const struct FBO *fbo);
 
-    int plannerYUVChannelRenderPass(GLuint tex, GLuint fbo,
-                                    unsigned int texWidth, unsigned int texHeight,
-                                    unsigned int fboWidth, unsigned int fboHeight,
-                                    Rect& crop, Rect& dst);
+    int plannerYUVChannelRenderPass(const RenderData& data);
 
 };
 
